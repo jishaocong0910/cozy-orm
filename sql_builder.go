@@ -38,11 +38,11 @@ func (b *SQLBuilder) Text(str string) *SQLBuilder {
 	return b
 }
 
-func (b *SQLBuilder) Quote(column string) *SQLBuilder {
+func (b *SQLBuilder) Quote(identifier string) *SQLBuilder {
 	if b.delim.quote != nil {
-		column = b.delim.quote(column)
+		identifier = b.delim.quote(identifier)
 	}
-	b.Text(column)
+	b.Text(identifier)
 	return b
 }
 
@@ -102,17 +102,17 @@ func (b *SQLBuilder) Error(err error) {
 	}
 }
 
-func (b *SQLBuilder) accept(w sqlWriter) *SQLBuilder {
-	w.writeSQL(b)
-	return b
-}
-
 func (b *SQLBuilder) info() (sql string, args []any) {
 	if b != nil {
 		sql = b.b.String()
 		args = b.args
 	}
 	return
+}
+
+func (b *SQLBuilder) accept(w sqlWriter) *SQLBuilder {
+	w.writeSQL(b)
+	return b
 }
 
 type sqlWriter interface {
@@ -137,8 +137,11 @@ type prefixPh struct {
 
 func (p *prefixPh) WriteSQL(b *SQLBuilder) {
 	p.argNum++
-	ph := p.prefix + strconv.Itoa(p.argNum)
-	b.Text(ph)
+	b.Text(p.prefix)
+
+	var buf [20]byte
+	digits := strconv.AppendInt(buf[:0], int64(p.argNum), 10)
+	b.b.Write(digits)
 }
 
 func newSQLBuilder(paramPrefix string, delim IdentifierDelimiter) *SQLBuilder {
