@@ -24,7 +24,7 @@ import (
 
 type query[E any] struct {
 	*executor
-	mapIntoEntities []*E
+	mapEntities []*E
 }
 
 func (q *query[E]) Must() *query[E] {
@@ -47,8 +47,8 @@ func (q *query[E]) BuildSql(buildSQL func(b *SQLBuilder)) *query[E] {
 	return q
 }
 
-func (q *query[E]) MapInto(entities ...*E) *query[E] {
-	q.mapIntoEntities = entities
+func (q *query[E]) Map(entities ...*E) *query[E] {
+	q.mapEntities = entities
 	return q
 }
 
@@ -72,8 +72,8 @@ func (q *query[E]) Do() (entities []*E, err error) {
 	}
 
 	var rowCount int
-	if len(q.mapIntoEntities) > 0 {
-		rowCount, err = q._mapIntoEntities(rows, columns, mp)
+	if len(q.mapEntities) > 0 {
+		rowCount, err = q._mapToEntities(rows, columns, mp)
 	} else {
 		rowCount, entities, err = q._mapNewEntities(rows, columns, mp)
 	}
@@ -85,16 +85,19 @@ func (q *query[E]) Do() (entities []*E, err error) {
 	return
 }
 
-func (q *query[E]) _mapIntoEntities(rows *sql.Rows, columns []string, mp mapper) (rowCount int, err error) {
+func (q *query[E]) _mapToEntities(rows *sql.Rows, columns []string, mp mapper) (rowCount int, err error) {
+	buffer := make([]any, 0, len(columns))
 	for rows.Next() {
-		if len(q.mapIntoEntities) > rowCount {
-			e := q.mapIntoEntities[rowCount]
-			dest_, afterScan := mp.mapping(columns, e)
-			err = rows.Scan(dest_...)
+		if len(q.mapEntities) > rowCount {
+			e := q.mapEntities[rowCount]
+			dest, afterScan := mp.mapping(columns, e, buffer)
+			err = rows.Scan(dest...)
 			if err != nil {
 				return 0, err
 			}
-			afterScan()
+			if afterScan != nil {
+				afterScan()
+			}
 		}
 		rowCount++
 	}
@@ -106,14 +109,17 @@ func (q *query[E]) _mapIntoEntities(rows *sql.Rows, columns []string, mp mapper)
 }
 
 func (q *query[E]) _mapNewEntities(rows *sql.Rows, columns []string, mp mapper) (rowCount int, entities []*E, err error) {
+	buffer := make([]any, 0, len(columns))
 	for rows.Next() {
 		e := new(E)
-		dest, afterScan := mp.mapping(columns, e)
+		dest, afterScan := mp.mapping(columns, e, buffer)
 		err = rows.Scan(dest...)
 		if err != nil {
 			return 0, []*E{}, err
 		}
-		afterScan()
+		if afterScan != nil {
+			afterScan()
+		}
 		entities = append(entities, e)
 		rowCount++
 	}
@@ -125,14 +131,14 @@ func (q *query[E]) _mapNewEntities(rows *sql.Rows, columns []string, mp mapper) 
 	return
 }
 
-func newQuery[E any](e *executor) *query[E] {
-	return &query[E]{executor: e}
+func newQuery[E any](executor *executor) *query[E] {
+	return &query[E]{executor: executor}
 }
 
 type mutation struct {
 	*executor
-	mapLastInsertIdIntoEntityType reflect.Type
-	mapLastInsertIdIntoEntities   []any
+	mapIdentityEntityType reflect.Type
+	mapIdentityEntities   []any
 }
 
 func (m *mutation) Must() *mutation {
@@ -155,11 +161,11 @@ func (m *mutation) BuildSql(buildSQL func(b *SQLBuilder)) *mutation {
 	return m
 }
 
-func (m *mutation) MapLastInsertIdInto[E any](entities ...*E) *mutation {
-	m.mapLastInsertIdIntoEntityType = reflect.TypeFor[E]()
-	m.mapLastInsertIdIntoEntities = make([]any, 0, len(entities))
+func (m *mutation) MapIdentity[E any](entities ...*E) *mutation {
+	m.mapIdentityEntityType = reflect.TypeFor[E]()
+	m.mapIdentityEntities = make([]any, 0, len(entities))
 	for _, e := range entities {
-		m.mapLastInsertIdIntoEntities = append(m.mapLastInsertIdIntoEntities, e)
+		m.mapIdentityEntities = append(m.mapIdentityEntities, e)
 	}
 	return m
 }
@@ -181,31 +187,31 @@ func (m *mutation) Do() (affected int64, err error) {
 }
 
 func (m *mutation) _handleResult(result sql.Result) {
-	if len(m.mapLastInsertIdIntoEntities) == 0 || m.executor.db.getGeneratedKeyMode.Not(GetGeneratedKeyMode_.FirstInsertId, GetGeneratedKeyMode_.LastInsertId) {
+	if len(m.mapIdentityEntities) == 0 || m.executor.db.getGeneratedKeyMode.Not(GetGeneratedKeyMode_.FirstInsertId, GetGeneratedKeyMode_.LastInsertId) {
 		return
 	}
 	id, err := result.LastInsertId()
 	if err != nil {
 		return
 	}
-	ei, err := m.db.getEntityInfo(m.mapLastInsertIdIntoEntityType)
+	ei, err := m.db.getEntityInfo(m.mapIdentityEntityType)
 	if err != nil {
 		return
 	}
 	if ei.identityConverter == nil {
 		return
 	}
-	for _, entity := range m.mapLastInsertIdIntoEntities {
+	for _, entity := range m.mapIdentityEntities {
 		v := reflect.ValueOf(entity).Elem()
-		field := v.Field(ei.columnToFieldIndexMap[ei.autoColumns[0]])
+		field := v.Field(ei.columnToFieldInfoMap[ei.autoColumns[0]].index)
 		if !field.IsNil() {
 			return
 		}
 	}
 	if m.db.getGeneratedKeyMode.Is(GetGeneratedKeyMode_.LastInsertId) {
-		id = id - int64(len(m.mapLastInsertIdIntoEntities)-1)*ei.autoStep
+		id = id - int64(len(m.mapIdentityEntities)-1)*ei.autoStep
 	}
-	for _, entity := range m.mapLastInsertIdIntoEntities {
+	for _, entity := range m.mapIdentityEntities {
 		m.setIdentity(entity, ei, id)
 		id += ei.autoStep
 	}
@@ -213,12 +219,12 @@ func (m *mutation) _handleResult(result sql.Result) {
 
 func (m *mutation) setIdentity(entity any, ei *entityInfo, id int64) {
 	v := reflect.ValueOf(entity).Elem()
-	field := v.Field(ei.columnToFieldIndexMap[ei.autoColumns[0]])
+	field := v.Field(ei.columnToFieldInfoMap[ei.autoColumns[0]].index)
 	field.Set(ei.identityConverter(id))
 }
 
-func newMutation(e *executor) *mutation {
-	return &mutation{executor: e}
+func newMutation(executor *executor) *mutation {
+	return &mutation{executor: executor}
 }
 
 type executor struct {
@@ -332,8 +338,8 @@ func (e *executor) doExec() (sql.Result, time.Duration, bool, error) {
 }
 
 func (e *executor) _prepare(sqlStr string) (*sql.Stmt, error) {
-	if ti := e.db.getTxInfo(e.ctx); ti != nil {
-		return ti.rawTx.PrepareContext(e.ctx, sqlStr)
+	if ts := e.db.getTxState(e.ctx); ts != nil {
+		return ts.rawTx.PrepareContext(e.ctx, sqlStr)
 	}
 	if e.db.rawDB == nil {
 		return nil, errors.New("no available *sql.DB")

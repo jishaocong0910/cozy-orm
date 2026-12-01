@@ -20,20 +20,20 @@ import (
 )
 
 type mapper interface {
-	mapping(columns []string, target any) (dest []any, afterScan func())
+	mapping(columns []string, target any, buffer []any) (dest []any, afterScan func())
 }
 
 type entityMapper struct {
 	ei *entityInfo
 }
 
-func (m entityMapper) mapping(columns []string, target any) (dest []any, afterScan func()) {
+func (m entityMapper) mapping(columns []string, target any, buffer []any) (dest []any, afterScan func()) {
 	v := reflect.ValueOf(target).Elem()
-	dest = make([]any, 0, len(columns))
-	conv := make([]func(), 0, len(columns))
+	dest = buffer[:0]
+	var conv []func()
 	for _, column := range columns {
-		if index, ok := m.ei.columnToFieldIndexMap[column]; ok {
-			field := v.Field(index)
+		if f, ok := m.ei.columnToFieldInfoMap[column]; ok {
+			field := v.Field(f.index)
 			if c := getFieldConverter(field.Type()); c != nil {
 				medium := newMappingMedium(c.ptrMediumType)
 				dest = append(dest, medium.dest())
@@ -45,9 +45,11 @@ func (m entityMapper) mapping(columns []string, target any) (dest []any, afterSc
 		}
 		dest = append(dest, new(any))
 	}
-	afterScan = func() {
-		for _, f := range conv {
-			f()
+	if len(conv) > 0 {
+		afterScan = func() {
+			for _, f := range conv {
+				f()
+			}
 		}
 	}
 	return
@@ -55,9 +57,9 @@ func (m entityMapper) mapping(columns []string, target any) (dest []any, afterSc
 
 type tupleMapper struct{}
 
-func (m tupleMapper) mapping(columns []string, target any) (dest []any, afterScan func()) {
+func (m tupleMapper) mapping(columns []string, target any, buffer []any) (dest []any, afterScan func()) {
 	v := reflect.ValueOf(target).Elem()
-	dest = make([]any, 0, len(columns))
+	dest = buffer[:0]
 	conv := make([]func(), 0, len(columns))
 	for i := range columns {
 		if v.NumField() > i {
@@ -88,9 +90,11 @@ func (m tupleMapper) mapping(columns []string, target any) (dest []any, afterSca
 		}
 		dest = append(dest, new(any))
 	}
-	afterScan = func() {
-		for _, f := range conv {
-			f()
+	if len(conv) > 0 {
+		afterScan = func() {
+			for _, f := range conv {
+				f()
+			}
 		}
 	}
 	return
