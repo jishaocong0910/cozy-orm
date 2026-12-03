@@ -88,7 +88,7 @@ func TestTx(t *testing.T) {
 		db, mock := orm.MockDB(r, nil)
 		mock.ExpectBegin()
 		mock.ExpectPrepare("UPDATE user set status=1 WHERE id=?").ExpectExec().WillReturnResult(sqlmock.NewResult(0, 1))
-		mock.ExpectPrepare("UPDATE user set status=2 WHERE id=?").ExpectExec().WillReturnError(errors.New("test nested _rollback"))
+		mock.ExpectPrepare("UPDATE user set status=2 WHERE id=?").ExpectExec().WillReturnError(errors.New("test nested rollback"))
 		mock.ExpectRollback()
 		err := db.Tx(nil).Do(func(ctx context.Context) error {
 			_, err := db.Mutation(ctx).BuildSql(func(b *orm.SQLBuilder) {
@@ -110,7 +110,7 @@ func TestTx(t *testing.T) {
 
 			return nil
 		})
-		r.EqualError(err, "test nested _rollback")
+		r.EqualError(err, "test nested rollback")
 		r.NoError(mock.ExpectationsWereMet())
 	}
 	{
@@ -372,19 +372,25 @@ func TestTxHook(t *testing.T) {
 		err := db.Tx(nil).Do(func(ctx context.Context) error {
 			if hook, ok := db.TxHook(ctx); ok {
 				hook.BeforeCommit(func(ctx context.Context) error {
-					i++
+					i += 1
 					if hook, ok := db.TxHook(ctx); ok {
 						hook.BeforeCommit(func(ctx context.Context) error {
-							i++
+							i += 10
 							return nil
 						})
 					}
 					return nil
 				})
+				hook.AfterComplete(func(ctx context.Context, isCommit bool) {
+					i += 100
+					if db.InTx(ctx) {
+						i += 1000
+					}
+				})
 			}
 			return nil
 		})
 		r.NoError(err)
-		r.Equal(1, i)
+		r.Equal(101, i)
 	}
 }
