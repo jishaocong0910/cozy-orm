@@ -17,7 +17,6 @@ package orm
 import (
 	"strconv"
 	"strings"
-	_ "unsafe"
 )
 
 type SQLWriter interface {
