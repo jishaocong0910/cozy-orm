@@ -406,7 +406,7 @@ func (i *insert[E]) _getAssignedManager(insertedColumns []string) *assignedManag
 	for _, entity := range i.entities {
 		entityValueMaps = append(entityValueMaps, i.ei.getValueMap(entity, insertedColumns))
 	}
-	return newAssignedManager(i.executor.ctx, i.ei.insertPolicy, entityValueMaps, nil)
+	return newAssignedManager(i.executor.ctx, true, i.ei.insertPolicy, entityValueMaps, nil)
 }
 
 func newInsert[E any](ctx context.Context, db *DB) *insert[E] {
@@ -519,7 +519,7 @@ func (u *update[E]) Do() (affected int64, err error) {
 		}
 		c.add(u.cond)
 
-		am := newAssignedManager(u.mutation.ctx, u.ei.updatePolicy, []map[string]any{u.ei.getValueMap(u.entity, updatedColumns)}, u.assignment)
+		am := newAssignedManager(u.mutation.ctx, false, u.ei.updatePolicy, []map[string]any{u.ei.getValueMap(u.entity, updatedColumns)}, u.assignment)
 		b.Text("UPDATE ").Quote(u.ei.table).Text(" SET ").ForEach(b.Sep(", "), updatedColumns, func(_ int, column string) {
 			b.Quote(column).Text(" = ").accept(am.getByEntityIndex(column, 0))
 		}).accept(where{
@@ -645,7 +645,7 @@ func (u *updateBatch[E]) Do() (affected int64, err error) {
 			entityValueMaps = append(entityValueMaps, entityValueMap)
 		}
 
-		am := newAssignedManager(u.mutation.ctx, u.ei.updatePolicy, entityValueMaps, u.assignment)
+		am := newAssignedManager(u.mutation.ctx, false, u.ei.updatePolicy, entityValueMaps, u.assignment)
 		b.Text("UPDATE ").Quote(u.ei.table).Text(" SET ").ForEach(b.Sep(", "), updatedColumns, func(i int, column string) {
 			b.Quote(column).Text(" = ").accept(am.getCasePkColumn(column, pkColumn))
 		})
@@ -976,9 +976,10 @@ func (a assignedCaseItem) writeSQL(b *SQLBuilder) {
 	b.Text(" WHEN ").Arg(a.caseValue).Text(" THEN ").accept(a.thenValue)
 }
 
-func newAssignedManager(ctx context.Context, policy assignedPolicy, entityValueMaps []map[string]any, assignment *Assignment) *assignedManager {
+func newAssignedManager(ctx context.Context, isInsert bool, policy assignedPolicy, entityValueMaps []map[string]any, assignment *Assignment) *assignedManager {
 	return &assignedManager{
 		ctx:                     ctx,
+		isInsert:                isInsert,
 		policy:                  policy,
 		entityValueMaps:         entityValueMaps,
 		assignment:              assignment,
@@ -988,6 +989,7 @@ func newAssignedManager(ctx context.Context, policy assignedPolicy, entityValueM
 
 type assignedManager struct {
 	ctx                     context.Context
+	isInsert                bool
 	policy                  assignedPolicy
 	entityValueMaps         []map[string]any
 	assignment              *Assignment
@@ -1052,7 +1054,9 @@ func (a *assignedManager) getCasePkColumn(column string, pkColumn string) valueW
 
 func (a *assignedManager) getByEntityIndex(column string, entityIndex int) valueWriter {
 	if a.policy.forceColumnSet.contains(column) {
-		return a._getPolicyValueWriter(column)
+		vw := a._getPolicyValueWriter(column)
+		a.setToEntity(vw, entityIndex)
+		return vw
 	}
 	if a.assignment != nil {
 		if vw, ok := a.assignment.valueWriterMap[column]; ok {
@@ -1063,7 +1067,9 @@ func (a *assignedManager) getByEntityIndex(column string, entityIndex int) value
 		return assignedValue{value: value}
 	}
 	if a.policy.defaultColumnSet.contains(column) {
-		return a._getPolicyValueWriter(column)
+		vw := a._getPolicyValueWriter(column)
+		a.setToEntity(vw, entityIndex)
+		return vw
 	}
 	return assignedValue{value: nil}
 }
@@ -1072,17 +1078,17 @@ func (a *assignedManager) _getPolicyValueWriter(column string) valueWriter {
 	if vw, ok := a.reusePolicyValueWriters[column]; ok {
 		return vw
 	}
-	var vm valueWriter
+	var vw valueWriter
 	p := a.policy.assignedValueMap[column]
 	if p.isText {
-		vm = assignedExpr{expr: (&Expr{}).Text(p.text(a.ctx))}
+		vw = assignedExpr{expr: (&Expr{}).Text(p.text(a.ctx))}
 	} else {
-		vm = assignedValue{value: p.value(a.ctx)}
+		vw = assignedValue{value: p.value(a.ctx)}
 	}
 	if a.policy.reusedColumnSet.contains(column) {
-		a.reusePolicyValueWriters[column] = vm
+		a.reusePolicyValueWriters[column] = vw
 	}
-	return vm
+	return vw
 }
 
 type where struct {
@@ -1105,6 +1111,15 @@ func (w where) writeSQL(b *SQLBuilder) {
 	}
 	if !c.isEmpty() {
 		b.Text(" WHERE ").accept(c)
+	}
+}
+
+func (a *assignedManager) setToEntity(vw valueWriter, entityIndex int) {
+	if !a.isInsert {
+		return
+	}
+	if _, ok := vw.(assignedValue); ok {
+		// TODO
 	}
 }
 

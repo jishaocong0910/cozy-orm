@@ -270,7 +270,7 @@ func (c *columnPolicyConfig) IgnoreTable(tables ...string) *columnPolicyConfig {
 }
 
 func (c *columnPolicyConfig) OnInsert() *assignedPolicyConfig {
-	c.onInsert = &assignedPolicyConfig{parent: c}
+	c.onInsert = &assignedPolicyConfig{parent: c, isInsert: true}
 	return c.onInsert
 }
 
@@ -315,6 +315,7 @@ func (c *columnPolicyConfig) isDefault() bool {
 
 type assignedPolicyConfig struct {
 	parent     *columnPolicyConfig
+	isInsert   bool
 	force      bool
 	batchReuse bool
 	never      bool

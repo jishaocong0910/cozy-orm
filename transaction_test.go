@@ -30,7 +30,7 @@ func TestTx(t *testing.T) {
 	{
 		db, logger, mock := orm.MockDBAndLogger(r, nil)
 		mock.ExpectBegin()
-		mock.ExpectPrepare("UPDATE user set status=1 WHERE id=?").ExpectExec().WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectPrepare("UPDATE user setToEntity status=1 WHERE id=?").ExpectExec().WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
 		ctx := context.Background()
 		r.False(db.InTx(ctx))
@@ -43,14 +43,14 @@ func TestTx(t *testing.T) {
 			r.Equal(ts.Creator, tx)
 			r.NotNil(ts.RawTx)
 			_, err := db.Mutation(ctx).SqlLogLevel(orm.LogLevel_.Info).BuildSql(func(b *orm.SQLBuilder) {
-				b.Text("UPDATE user set status=1 WHERE id=?").Args(1)
+				b.Text("UPDATE user setToEntity status=1 WHERE id=?").Args(1)
 			}).Do()
 			return err
 		})
 		r.NoError(err)
 		r.NoError(mock.ExpectationsWereMet())
 		l := logger.Messages[0]
-		r.Equal("SQL: UPDATE user set status=1 WHERE id=?; args: 1(int); affected: 1; cost: 0ms", l.Msg)
+		r.Equal("SQL: UPDATE user setToEntity status=1 WHERE id=?; args: 1(int); affected: 1; cost: 0ms", l.Msg)
 
 		ts := orm.GetTxStateData(ctx2, db)
 		r.Nil(ts)
@@ -58,12 +58,12 @@ func TestTx(t *testing.T) {
 	{
 		db, mock := orm.MockDB(r, nil)
 		mock.ExpectBegin()
-		mock.ExpectPrepare("UPDATE user set status=1 WHERE id=?").ExpectExec().WillReturnResult(sqlmock.NewResult(0, 1))
-		mock.ExpectPrepare("UPDATE user set status=2 WHERE id=?").ExpectExec().WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectPrepare("UPDATE user setToEntity status=1 WHERE id=?").ExpectExec().WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectPrepare("UPDATE user setToEntity status=2 WHERE id=?").ExpectExec().WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
 		err := db.Tx(nil).Do(func(ctx context.Context) error {
 			_, err := db.Mutation(ctx).BuildSql(func(b *orm.SQLBuilder) {
-				b.Text("UPDATE user set status=1 WHERE id=?").Args(1)
+				b.Text("UPDATE user setToEntity status=1 WHERE id=?").Args(1)
 			}).Do()
 			if err != nil {
 				return err
@@ -71,7 +71,7 @@ func TestTx(t *testing.T) {
 
 			err = db.Tx(ctx).Do(func(ctx context.Context) error {
 				_, err := db.Mutation(ctx).BuildSql(func(b *orm.SQLBuilder) {
-					b.Text("UPDATE user set status=2 WHERE id=?").Args(1)
+					b.Text("UPDATE user setToEntity status=2 WHERE id=?").Args(1)
 				}).Do()
 				return err
 			})
@@ -87,12 +87,12 @@ func TestTx(t *testing.T) {
 	{
 		db, mock := orm.MockDB(r, nil)
 		mock.ExpectBegin()
-		mock.ExpectPrepare("UPDATE user set status=1 WHERE id=?").ExpectExec().WillReturnResult(sqlmock.NewResult(0, 1))
-		mock.ExpectPrepare("UPDATE user set status=2 WHERE id=?").ExpectExec().WillReturnError(errors.New("test nested rollback"))
+		mock.ExpectPrepare("UPDATE user setToEntity status=1 WHERE id=?").ExpectExec().WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectPrepare("UPDATE user setToEntity status=2 WHERE id=?").ExpectExec().WillReturnError(errors.New("test nested rollback"))
 		mock.ExpectRollback()
 		err := db.Tx(nil).Do(func(ctx context.Context) error {
 			_, err := db.Mutation(ctx).BuildSql(func(b *orm.SQLBuilder) {
-				b.Text("UPDATE user set status=1 WHERE id=?").Args(1)
+				b.Text("UPDATE user setToEntity status=1 WHERE id=?").Args(1)
 			}).Do()
 			if err != nil {
 				return err
@@ -100,7 +100,7 @@ func TestTx(t *testing.T) {
 
 			err = db.Tx(ctx).Do(func(ctx context.Context) error {
 				_, err := db.Mutation(ctx).BuildSql(func(b *orm.SQLBuilder) {
-					b.Text("UPDATE user set status=2 WHERE id=?").Args(1)
+					b.Text("UPDATE user setToEntity status=2 WHERE id=?").Args(1)
 				}).Do()
 				return err
 			})
@@ -117,15 +117,15 @@ func TestTx(t *testing.T) {
 		db, mock := orm.MockDB(r, nil)
 		db2, mock2 := orm.MockDB(r, nil)
 		mock.ExpectBegin()
-		mock.ExpectPrepare("UPDATE user set status = 1 WHERE id = ?").ExpectExec().WillReturnResult(sqlmock.NewResult(0, 1))
-		mock.ExpectPrepare("UPDATE user set status = 2 WHERE id = ?").ExpectExec().WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectPrepare("UPDATE user setToEntity status = 1 WHERE id = ?").ExpectExec().WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectPrepare("UPDATE user setToEntity status = 2 WHERE id = ?").ExpectExec().WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
 		mock2.ExpectBegin()
-		mock2.ExpectPrepare("UPDATE user set status = 3 WHERE id = ?").ExpectExec().WillReturnResult(sqlmock.NewResult(0, 1))
+		mock2.ExpectPrepare("UPDATE user setToEntity status = 3 WHERE id = ?").ExpectExec().WillReturnResult(sqlmock.NewResult(0, 1))
 		mock2.ExpectCommit()
 		err := db.Tx(nil).Do(func(ctx context.Context) error {
 			_, err := db.Mutation(ctx).BuildSql(func(b *orm.SQLBuilder) {
-				b.Text("UPDATE user set status = 1 WHERE id = ?").Args(1)
+				b.Text("UPDATE user setToEntity status = 1 WHERE id = ?").Args(1)
 			}).Do()
 			if err != nil {
 				return err
@@ -134,7 +134,7 @@ func TestTx(t *testing.T) {
 			err = db2.Tx(ctx).Do(func(ctx context.Context) error {
 				err = db.Tx(ctx).Do(func(ctx context.Context) error {
 					_, err = db.Mutation(ctx).BuildSql(func(b *orm.SQLBuilder) {
-						b.Text("UPDATE user set status = 2 WHERE id = ?").Args(1)
+						b.Text("UPDATE user setToEntity status = 2 WHERE id = ?").Args(1)
 					}).Do()
 					return err
 				})
@@ -143,7 +143,7 @@ func TestTx(t *testing.T) {
 				}
 
 				_, err := db2.Mutation(ctx).BuildSql(func(b *orm.SQLBuilder) {
-					b.Text("UPDATE user set status = 3 WHERE id = ?").Args(1)
+					b.Text("UPDATE user setToEntity status = 3 WHERE id = ?").Args(1)
 				}).Do()
 				return err
 			})
