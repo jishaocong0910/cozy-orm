@@ -1281,7 +1281,7 @@ func (c *Cond) Or() *Cond {
 	return c
 }
 
-func (c *Cond) Sub(handler func(c *Cond)) *Cond {
+func (c *Cond) Group(handler func(c *Cond)) *Cond {
 	if handler != nil {
 		c2 := newCond(c.ei)
 		handler(c2)

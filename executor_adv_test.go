@@ -933,11 +933,11 @@ func TestCond(t *testing.T) {
 	}
 }
 
-func TestCond_Sub(t *testing.T) {
+func TestCond_Group(t *testing.T) {
 	r := require.New(t)
 	{
 		a := &argFetcher{}
-		c := (&Cond{}).Sub(nil).Sub(func(c *Cond) {
+		c := (&Cond{}).Group(nil).Group(func(c *Cond) {
 			c.Eq("c1", a.next("c1")).Or().Eq("c2", a.next("c2"))
 		})
 		b := newSQLBuilder("", IdentifierDelimiter_.UNDEFINED)
@@ -947,7 +947,7 @@ func TestCond_Sub(t *testing.T) {
 	}
 	{
 		a := &argFetcher{}
-		c := (&Cond{}).Sub(func(c *Cond) {
+		c := (&Cond{}).Group(func(c *Cond) {
 			c.Eq("c1", a.next("c1")).Or().Eq("c2", a.next("c2"))
 		}).Eq("c3", a.next("c3"))
 		b := newSQLBuilder("", IdentifierDelimiter_.UNDEFINED)
@@ -957,9 +957,9 @@ func TestCond_Sub(t *testing.T) {
 	}
 	{
 		a := &argFetcher{}
-		c := (&Cond{}).Sub(func(c *Cond) {
-			c.Sub(func(c *Cond) {
-				c.Sub(func(c *Cond) {
+		c := (&Cond{}).Group(func(c *Cond) {
+			c.Group(func(c *Cond) {
+				c.Group(func(c *Cond) {
 					c.Eq("c1", a.next("c1")).Or().Eq("c2", a.next("c2"))
 				})
 			})
@@ -971,7 +971,7 @@ func TestCond_Sub(t *testing.T) {
 	}
 	{
 		a := &argFetcher{}
-		c := (&Cond{}).Eq("c1", a.next("c1")).Sub(func(c *Cond) {
+		c := (&Cond{}).Eq("c1", a.next("c1")).Group(func(c *Cond) {
 			c.Eq("c2", a.next("c2")).Or().Eq("c3", a.next("c3"))
 		})
 		b := newSQLBuilder("", IdentifierDelimiter_.UNDEFINED)
@@ -981,9 +981,9 @@ func TestCond_Sub(t *testing.T) {
 	}
 	{
 		a := &argFetcher{}
-		c := (&Cond{}).Not().Sub(func(c *Cond) {
+		c := (&Cond{}).Not().Group(func(c *Cond) {
 			c.Eq("c1", a.next("c1")).Eq("c2", a.next("c2"))
-		}).Not().Sub(func(c *Cond) {
+		}).Not().Group(func(c *Cond) {
 			c.Eq("c3", a.next("c3")).Eq("c4", a.next("c4"))
 		})
 		b := newSQLBuilder("", IdentifierDelimiter_.UNDEFINED)
@@ -993,7 +993,7 @@ func TestCond_Sub(t *testing.T) {
 	}
 	{
 		a := &argFetcher{}
-		c := (&Cond{}).Eq("c1", a.next("c1")).Sub(func(c *Cond) {
+		c := (&Cond{}).Eq("c1", a.next("c1")).Group(func(c *Cond) {
 			c.Error(errors.New("expr error"))
 		})
 		b := newSQLBuilder("", IdentifierDelimiter_.UNDEFINED)
@@ -1030,7 +1030,7 @@ func TestCond_Expr(t *testing.T) {
 	}
 	{
 		a := &argFetcher{}
-		c := (&Cond{}).Sub(func(c *Cond) {
+		c := (&Cond{}).Group(func(c *Cond) {
 
 		}).Expr(func(c *CondExpr) {
 			c.Text("c1 = 'c1'").Text(" AND c2 = ").Arg(a.next("c2"))
@@ -1043,7 +1043,7 @@ func TestCond_Expr(t *testing.T) {
 	}
 	{
 		a := &argFetcher{}
-		c := (&Cond{}).Sub(func(c *Cond) {
+		c := (&Cond{}).Group(func(c *Cond) {
 			c.Eq("c1", a.next("c1"))
 		}).Expr(func(c *CondExpr) {
 			c.Text("c2 = 'c2'").Text(" AND c3 = ").Arg(a.next("c3"))
@@ -1067,7 +1067,7 @@ func TestCond_Expr(t *testing.T) {
 	}
 	{
 		a := &argFetcher{}
-		c := (&Cond{}).Sub(func(s *Cond) {
+		c := (&Cond{}).Group(func(s *Cond) {
 			s.Expr(func(e *CondExpr) {
 				e.Text("c1 = 1 OR c2 = 2")
 			})
