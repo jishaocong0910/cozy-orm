@@ -49,8 +49,8 @@ func TestGetEntity(t *testing.T) {
 			ei.columnToFieldInfoMap)
 		r.Equal([]string{"id"}, ei.pkColumns)
 		r.Equal([]string{"id"}, ei.autoColumns)
-		r.Equal(int64(1), ei.autoStep)
-		r.NotNil(ei.identityConverter)
+		r.Equal(int64(1), ei.identityInfo.autoStep)
+		r.NotNil(ei.identityInfo.identityConverter)
 
 		r.Nil(ei.insertPolicy.ignoredColumnSet)
 		r.Equal(newSet[string]("create_at", "update_at", "version"), ei.insertPolicy.reusedColumnSet)
@@ -58,11 +58,11 @@ func TestGetEntity(t *testing.T) {
 		r.Equal(newSet[string]("create_at", "update_at", "version"), ei.insertPolicy.defaultColumnSet)
 		checkMapKeys(r, []string{"create_at", "update_at", "version"}, ei.insertPolicy.assignedValueMap)
 		r.False(ei.insertPolicy.assignedValueMap["create_at"].isText)
-		r.NotNil(ei.insertPolicy.assignedValueMap["create_at"].value)
-		r.Nil(ei.insertPolicy.assignedValueMap["create_at"].text)
+		r.NotNil(ei.insertPolicy.assignedValueMap["create_at"].valueHandler)
+		r.Nil(ei.insertPolicy.assignedValueMap["create_at"].textHandler)
 		r.False(ei.insertPolicy.assignedValueMap["update_at"].isText)
-		r.NotNil(ei.insertPolicy.assignedValueMap["update_at"].value)
-		r.Nil(ei.insertPolicy.assignedValueMap["update_at"].text)
+		r.NotNil(ei.insertPolicy.assignedValueMap["update_at"].valueHandler)
+		r.Nil(ei.insertPolicy.assignedValueMap["update_at"].textHandler)
 
 		r.Equal(newSet[string]("create_at", "id"), ei.updatePolicy.ignoredColumnSet)
 		r.Equal(newSet[string]("update_at", "version"), ei.updatePolicy.reusedColumnSet)
@@ -70,11 +70,11 @@ func TestGetEntity(t *testing.T) {
 		r.Nil(ei.updatePolicy.defaultColumnSet)
 		checkMapKeys(r, []string{"update_at", "version"}, ei.updatePolicy.assignedValueMap)
 		r.False(ei.updatePolicy.assignedValueMap["update_at"].isText)
-		r.NotNil(ei.updatePolicy.assignedValueMap["update_at"].value)
-		r.Nil(ei.updatePolicy.assignedValueMap["update_at"].text)
+		r.NotNil(ei.updatePolicy.assignedValueMap["update_at"].valueHandler)
+		r.Nil(ei.updatePolicy.assignedValueMap["update_at"].textHandler)
 		r.True(ei.updatePolicy.assignedValueMap["version"].isText)
-		r.Nil(ei.updatePolicy.assignedValueMap["version"].value)
-		r.NotNil(ei.updatePolicy.assignedValueMap["version"].text)
+		r.Nil(ei.updatePolicy.assignedValueMap["version"].valueHandler)
+		r.NotNil(ei.updatePolicy.assignedValueMap["version"].textHandler)
 
 		r.Equal(deleteSoftlyMode_.assignedPk, ei.deleteSoftlyPolicy.mode)
 		r.Equal("deleted", ei.deleteSoftlyPolicy.deletedColumn)
@@ -82,53 +82,52 @@ func TestGetEntity(t *testing.T) {
 		r.Equal(0, ei.deleteSoftlyPolicy.normalValue)
 	}
 	{
-		type DemoIgnoreField struct {
+		type SampleIgnoreField struct {
 			Field *string
 		}
-		type DemoEntity struct {
+		type SampleEntity struct {
 			Id *string `orm:"column=id;auto=2"`
 
-			DemoIgnoreField                                // ignore
-			ignoreUnexported              *string          `orm:"column=ignore1"`
-			IgnoreNotPointer              string           `orm:"column=ignore2"`
-			IgnoreNotBaseType             *any             `orm:"column=ignore3"`
-			IgnoreNotBaseTypeElem         []any            `orm:"column=ignore4"`
-			IgnoreInvalidImplementConvert *DemoIgnoreField `orm:"column=ignore5"`
+			SampleIgnoreField                                // ignore
+			ignoreUnexported              *string            `orm:"column=ignore1"`
+			IgnoreNotPointer              string             `orm:"column=ignore2"`
+			IgnoreNotBaseType             *any               `orm:"column=ignore3"`
+			IgnoreNotBaseTypeElem         []any              `orm:"column=ignore4"`
+			IgnoreInvalidImplementConvert *SampleIgnoreField `orm:"column=ignore5"`
 		}
-		ei, err := newEntityInfo(reflect.TypeFor[DemoEntity](), defaultNameMapper, defaultNameMapper, GetGeneratedKeyMode_.FirstInsertId, nil)
+		ei, err := newEntityInfo(reflect.TypeFor[SampleEntity](), defaultNameMapper, defaultNameMapper, GetGeneratedKeyMode_.FirstInsertId, nil)
 		r.NoError(err)
-		r.Equal("demo_entity", ei.table)
+		r.Equal("sample_entity", ei.table)
 		r.Equal([]string{"id"}, ei.columns)
 		r.Len(ei.columnToFieldInfoMap, 1)
 		r.Equal(map[string]fieldInfo{"id": {0, "Id"}}, ei.columnToFieldInfoMap)
 		r.Empty(ei.pkColumns)
 		r.Equal([]string{"id"}, ei.autoColumns)
-		r.Equal(int64(2), ei.autoStep)
-		r.NotNil(ei.identityConverter)
+		r.Equal(int64(2), ei.identityInfo.autoStep)
+		r.NotNil(ei.identityInfo.identityConverter)
 	}
 	{
-		type DemoEntity struct {
-			_ struct{} `orm:"table=demo"`
+		type SampleEntity struct {
+			_ struct{} `orm:"table=sample"`
 		}
-		ei, err := newEntityInfo(reflect.TypeFor[DemoEntity](), defaultNameMapper, defaultNameMapper, GetGeneratedKeyMode_.FirstInsertId, nil)
+		ei, err := newEntityInfo(reflect.TypeFor[SampleEntity](), defaultNameMapper, defaultNameMapper, GetGeneratedKeyMode_.FirstInsertId, nil)
 		r.NoError(err)
-		r.Equal("demo", ei.table)
+		r.Equal("sample", ei.table)
 	}
 	{
-		type DemoEntity struct {
+		type SampleEntity struct {
 			Id1  *string `orm:"pk;auto"`
 			Id2  *string `orm:"pk;auto"`
 			Name *string `orm:"column=name"`
 		}
-		ei, err := newEntityInfo(reflect.TypeFor[DemoEntity](), defaultNameMapper, defaultNameMapper, GetGeneratedKeyMode_.FirstInsertId, nil)
+		ei, err := newEntityInfo(reflect.TypeFor[SampleEntity](), defaultNameMapper, defaultNameMapper, GetGeneratedKeyMode_.FirstInsertId, nil)
 		r.NoError(err)
-		r.Equal("demo_entity", ei.table)
+		r.Equal("sample_entity", ei.table)
 		r.Equal([]string{"id1", "id2", "name"}, ei.columns)
 		r.Equal(map[string]fieldInfo{"id1": {0, "Id1"}, "id2": {1, "Id2"}, "name": {2, "Name"}}, ei.columnToFieldInfoMap)
 		r.Equal([]string{"id1", "id2"}, ei.pkColumns)
 		r.Equal([]string{"id1", "id2"}, ei.autoColumns)
-		r.Equal(int64(0), ei.autoStep)
-		r.Nil(ei.identityConverter)
+		r.Nil(ei.identityInfo)
 	}
 	{
 		c1 := NewColumnPolicyConfig("name").ForTable("product").OnInsert().Value(false, false, func(context.Context) any { return nil })
@@ -147,12 +146,12 @@ func TestGetEntity(t *testing.T) {
 			OnUpdate().Value(false, false, func(context.Context) any { return nil })
 		ei, err := newEntityInfo(reflect.TypeFor[User](), defaultNameMapper, defaultNameMapper, GetGeneratedKeyMode_.FirstInsertId, ColumnPolicyConfigs{c1, c2, c3, c4, c5, c6, c7, c8})
 		r.NoError(err)
-		checkEqualFunc(r, c3.onInsert.value, ei.insertPolicy.assignedValueMap["name"].value)
-		checkEqualFunc(r, c3.onUpdate.value, ei.updatePolicy.assignedValueMap["name"].value)
-		checkEqualFunc(r, c6.onInsert.value, ei.insertPolicy.assignedValueMap["level"].value)
-		checkEqualFunc(r, c6.onUpdate.value, ei.updatePolicy.assignedValueMap["level"].value)
-		checkEqualFunc(r, c7.onInsert.value, ei.insertPolicy.assignedValueMap["create_at"].value)
-		checkEqualFunc(r, c7.onUpdate.value, ei.updatePolicy.assignedValueMap["create_at"].value)
+		checkEqualFunc(r, c3.onInsert.valueHandler, ei.insertPolicy.assignedValueMap["name"].valueHandler)
+		checkEqualFunc(r, c3.onUpdate.valueHandler, ei.updatePolicy.assignedValueMap["name"].valueHandler)
+		checkEqualFunc(r, c6.onInsert.valueHandler, ei.insertPolicy.assignedValueMap["level"].valueHandler)
+		checkEqualFunc(r, c6.onUpdate.valueHandler, ei.updatePolicy.assignedValueMap["level"].valueHandler)
+		checkEqualFunc(r, c7.onInsert.valueHandler, ei.insertPolicy.assignedValueMap["create_at"].valueHandler)
+		checkEqualFunc(r, c7.onUpdate.valueHandler, ei.updatePolicy.assignedValueMap["create_at"].valueHandler)
 		checkNoKey(r, "update_at", ei.insertPolicy.assignedValueMap)
 		checkNoKey(r, "update_at", ei.updatePolicy.assignedValueMap)
 	}
@@ -169,6 +168,21 @@ func TestGetEntity(t *testing.T) {
 		r.NoError(err)
 		r.Equal(deleteSoftlyMode_.assignedPk, ei.deleteSoftlyPolicy.mode)
 	}
+	{
+		type SampleEntity struct {
+			Id1  *string `orm:"auto"`
+			Id2  *string `orm:"auto"`
+			Name *string `orm:"column=name"`
+		}
+		ei, err := newEntityInfo(reflect.TypeFor[SampleEntity](), defaultNameMapper, defaultNameMapper, GetGeneratedKeyMode_.FirstInsertId, ColumnPolicyConfigs{
+			NewColumnPolicyConfig("id2").OnInsert().Value(false, false, func(ctx context.Context) any {
+				return nil
+			}),
+		})
+		r.NoError(err)
+		r.Equal([]string{"id1", "id2"}, ei.autoColumns)
+		r.Equal([]string{"id1"}, ei.insertAutoColumns)
+	}
 }
 
 func TestEntity_getOnDemandColumnSet(t *testing.T) {
@@ -176,14 +190,14 @@ func TestEntity_getOnDemandColumnSet(t *testing.T) {
 	ei, err := newEntityInfo(reflect.TypeFor[User](), defaultNameMapper, defaultNameMapper, GetGeneratedKeyMode_.FirstInsertId, nil)
 	r.NoError(err)
 	{
-		type DemoDemandAnon struct {
+		type SampleDemandAnon struct {
 			CreateAt *time.Time
 			UpdateAt *time.Time
 			Version  *int64
 			Deleted  *int64
 		}
-		type DemoDemand struct {
-			DemoDemandAnon
+		type SampleDemand struct {
+			SampleDemandAnon
 			Name  string
 			Phone string
 			Email string
@@ -194,8 +208,8 @@ func TestEntity_getOnDemandColumnSet(t *testing.T) {
 		r.Nil(ei._getDemandColumnSet(&Demand{}))
 		r.Nil(ei._getDemandColumnSet(DemandFor[string]()))
 		r.Equal(newSet("name", "phone", "email", "level"), ei._getDemandColumnSet(DemandFor[UserSimple]()))
-		r.NotNil(ei._getDemandColumnSet(DemandFor[DemoDemand]()))
-		r.Equal(newSet("name", "phone", "email"), ei._getDemandColumnSet(DemandFor[DemoDemand]()))
+		r.NotNil(ei._getDemandColumnSet(DemandFor[SampleDemand]()))
+		r.Equal(newSet("name", "phone", "email"), ei._getDemandColumnSet(DemandFor[SampleDemand]()))
 	}
 }
 
@@ -227,12 +241,21 @@ func TestEntity_getValueMap(t *testing.T) {
 	r := require.New(t)
 	ei, err := newEntityInfo(reflect.TypeFor[User](), defaultNameMapper, defaultNameMapper, GetGeneratedKeyMode_.FirstInsertId, nil)
 	r.NoError(err)
-	r.Equal(map[string]any{
-		"name":   new("name"),
-		"status": new(UserStatus(1)),
-	}, ei.getValueMap(&User{Name: new("name"), Status: new(UserStatus(1))}, []string{"name", "status", "level"}))
-	r.Nil(nil, ei.getValueMap(nil, []string{"name", "status", "level"}))
-	r.Nil((*User)(nil), ei.getValueMap(nil, []string{"name", "status", "level"}))
+	{
+		valueMap := ei.getValueMap(&User{Name: new("name"), Status: new(UserStatus(1))}, []string{"name", "status", "level"})
+		r.Equal(map[string]any{
+			"name":   new("name"),
+			"status": new(UserStatus(1)),
+		}, valueMap)
+	}
+	{
+		valueMap := ei.getValueMap(nil, []string{"name", "status", "level"})
+		r.Empty(valueMap)
+	}
+	{
+		valueMap := ei.getValueMap((*User)(nil), []string{"name", "status", "level"})
+		r.Empty(valueMap)
+	}
 }
 
 func TestIdentityConverter(t *testing.T) {

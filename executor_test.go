@@ -297,11 +297,11 @@ func TestMutation(t *testing.T) {
 		r.NoError(mock.ExpectationsWereMet())
 	}
 	{
-		users := []*orm.User{{Id: new(int64(7))}, &orm.User{Id: new(int64(8))}}
+		users := []*orm.User{{Id: new(int64(7))}, {Id: new(int64(8))}}
 		db, mock := orm.MockDB(r, &orm.Config{GetGeneratedKeyMode: orm.GetGeneratedKeyMode_.FirstInsertId})
 		mock.ExpectPrepare("").ExpectExec().WillReturnResult(sqlmock.NewResult(2, 1))
 		affected, err := db.Mutation(nil).MapIdentity(users...).BuildSql(func(b *orm.SQLBuilder) {
-		}).Do()
+		}).Do() // --------------- id填了值跳过回填id
 		r.NoError(err)
 		r.NoError(mock.ExpectationsWereMet())
 		r.Equal(int64(1), affected)
@@ -309,14 +309,14 @@ func TestMutation(t *testing.T) {
 		r.Equal(int64(8), *users[1].Id)
 	}
 	{
-		type DemoEntity struct {
+		type SampleEntity struct {
 			Id1  *string `orm:"pk;auto"`
 			Id2  *string `orm:"pk;auto"`
 			Name *string `orm:"column=name"`
 		}
 		db, mock := orm.MockDB(r, &orm.Config{GetGeneratedKeyMode: orm.GetGeneratedKeyMode_.FirstInsertId})
 		mock.ExpectPrepare("").ExpectExec().WillReturnResult(sqlmock.NewResult(2, 1))
-		affected, err := db.Mutation(nil).MapIdentity(&DemoEntity{}, &DemoEntity{}).BuildSql(func(b *orm.SQLBuilder) {
+		affected, err := db.Mutation(nil).MapIdentity(&SampleEntity{}, &SampleEntity{}).BuildSql(func(b *orm.SQLBuilder) {
 		}).Do()
 		r.NoError(err)
 		r.NoError(mock.ExpectationsWereMet())

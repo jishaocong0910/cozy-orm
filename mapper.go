@@ -32,10 +32,10 @@ func (m entityMapper) mapping(columns []string, target any, buffer []any) (dest 
 	dest = buffer[:0]
 	var conv []func()
 	for _, column := range columns {
-		if f, ok := m.ei.columnToFieldInfoMap[column]; ok {
-			field := v.Field(f.index)
+		if fi, ok := m.ei.columnToFieldInfoMap[column]; ok {
+			field := v.Field(fi.index)
 			if c := getFieldConverter(field.Type()); c != nil {
-				medium := newMappingMedium(c.ptrMediumType)
+				medium := newBaseValueMappingMedium(c.mediumType)
 				dest = append(dest, medium.dest())
 				conv = append(conv, func() { c.convert(field, medium.value()) })
 				continue
@@ -66,17 +66,17 @@ func (m tupleMapper) mapping(columns []string, target any, buffer []any) (dest [
 			field := v.Field(i)
 			fieldType := field.Type()
 			if c := getFieldConverter(fieldType); c != nil {
-				medium := newMappingMedium(c.ptrMediumType)
+				medium := newBaseValueMappingMedium(c.mediumType)
 				dest = append(dest, medium.dest())
 				conv = append(conv, func() { c.convert(field, medium.value()) })
 				continue
 			}
-			if isBaseValueType(fieldType) {
-				medium := newMappingMedium(reflect.PointerTo(fieldType))
+			if isStandardValueType(fieldType) {
+				medium := newBaseValueMappingMedium(fieldType)
 				dest = append(dest, medium.dest())
 				conv = append(conv, func() {
-					if value := medium.value(); value != nil {
-						field.Addr().Elem().Set(reflect.ValueOf(value))
+					if value := medium.value(); value.IsValid() {
+						field.Addr().Elem().Set(value)
 					} else {
 						field.SetZero()
 					}
@@ -109,21 +109,22 @@ func newMapper(ei *entityInfo, t reflect.Type) (mapper, error) {
 	return nil, errors.New("unsupported mapping type")
 }
 
-type mappingMedium struct {
+type baseValueMappingMedium struct {
 	ptrToPtr reflect.Value
 }
 
-func (d mappingMedium) dest() any {
-	return d.ptrToPtr.Interface()
+func (m baseValueMappingMedium) dest() any {
+	return m.ptrToPtr.Interface()
 }
 
-func (d mappingMedium) value() any {
-	if ptr := d.ptrToPtr.Elem(); !ptr.IsNil() {
-		return ptr.Elem().Interface()
+func (m baseValueMappingMedium) value() (result reflect.Value) {
+	if ptr := m.ptrToPtr.Elem(); !ptr.IsNil() {
+		result = ptr.Elem()
 	}
-	return nil
+	return result
 }
 
-func newMappingMedium(t reflect.Type) mappingMedium {
-	return mappingMedium{ptrToPtr: reflect.New(t)}
+// t 为元组字段的标准值类型或转换器用于扫描的中间类型。
+func newBaseValueMappingMedium(t reflect.Type) baseValueMappingMedium {
+	return baseValueMappingMedium{ptrToPtr: reflect.New(reflect.PointerTo(t))}
 }

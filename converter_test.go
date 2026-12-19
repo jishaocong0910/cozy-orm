@@ -25,44 +25,44 @@ import (
 
 func TestFieldConv(t *testing.T) {
 	r := require.New(t)
-	var demo ConvDemo
-	v := reflect.ValueOf(&demo).Elem()
+	var sample ConvSample
+	v := reflect.ValueOf(&sample).Elem()
 	{
 		field := v.FieldByName("Field1")
 		fc := getFieldConverter(field.Type())
 		r.NotNil(fc)
 		fc = getFieldConverter(reflect.TypeFor[*ConvStruct]())
 		r.NotNil(fc)
-		r.Equal(reflect.TypeFor[*string](), fc.ptrMediumType)
+		r.Equal(reflect.TypeFor[string](), fc.mediumType)
 		r.Equal(reflect.Pointer, fc.fieldKind)
-		fc.convert(field, `{"field1":"a","field2":"b"}`)
+		fc.convert(field, reflect.ValueOf(`{"field1":"a","field2":"b"}`))
 		r.Equal(&ConvStruct{Field1: "a", Field2: "b"}, field.Interface().(*ConvStruct))
 	}
 	{
 		field := v.FieldByName("Field2")
 		fc := getFieldConverter(field.Type())
 		r.NotNil(fc)
-		r.Equal(reflect.TypeFor[*string](), fc.ptrMediumType)
+		r.Equal(reflect.TypeFor[string](), fc.mediumType)
 		r.Equal(reflect.Int, fc.fieldKind)
-		fc.convert(field, "3")
+		fc.convert(field, reflect.ValueOf("3"))
 		r.Equal(ConvInt(3), field.Interface().(ConvInt))
 	}
 	{
 		field := v.FieldByName("Field3")
 		fc := getFieldConverter(field.Type())
 		r.NotNil(fc)
-		r.Equal(reflect.TypeFor[*string](), fc.ptrMediumType)
+		r.Equal(reflect.TypeFor[string](), fc.mediumType)
 		r.Equal(reflect.Slice, fc.fieldKind)
-		fc.convert(field, "a,b,c")
+		fc.convert(field, reflect.ValueOf("a,b,c"))
 		r.Equal(ConvSlice{"a", "b", "c"}, field.Interface().(ConvSlice))
 	}
 	{
 		field := v.FieldByName("Field4")
 		fc := getFieldConverter(field.Type())
 		r.NotNil(fc)
-		r.Equal(reflect.TypeFor[*string](), fc.ptrMediumType)
+		r.Equal(reflect.TypeFor[string](), fc.mediumType)
 		r.Equal(reflect.Map, fc.fieldKind)
-		fc.convert(field, `{"key1":"a","key2":"b"}`)
+		fc.convert(field, reflect.ValueOf(`{"key1":"a","key2":"b"}`))
 		r.Equal(ConvMap{"key1": "a", "key2": "b"}, field.Interface().(ConvMap))
 	}
 	{
@@ -74,9 +74,9 @@ func TestFieldConv(t *testing.T) {
 		field := v.FieldByName("Field6")
 		fc := getFieldConverter(field.Type())
 		r.NotNil(fc)
-		r.Equal(reflect.TypeFor[*[]byte](), fc.ptrMediumType)
+		r.Equal(reflect.TypeFor[[]byte](), fc.mediumType)
 		r.Equal(reflect.Struct, fc.fieldKind)
-		fc.convert(field, []byte("abc"))
+		fc.convert(field, reflect.ValueOf([]byte("abc")))
 		r.Equal(ConvBytes{str: "abc"}, field.Interface().(ConvBytes))
 	}
 	{
@@ -84,9 +84,9 @@ func TestFieldConv(t *testing.T) {
 		field := v.FieldByName("Field7")
 		fc := getFieldConverter(field.Type())
 		r.NotNil(fc)
-		r.Equal(reflect.TypeFor[**time.Time](), fc.ptrMediumType)
+		r.Equal(reflect.TypeFor[time.Time](), fc.mediumType)
 		r.Equal(reflect.Struct, fc.fieldKind)
-		fc.convert(field, new(tm))
+		fc.convert(field, reflect.ValueOf(tm))
 		r.Equal(ConvTime{str: "2026-09-23 23:50:43"}, field.Interface().(ConvTime))
 	}
 }
@@ -114,7 +114,7 @@ func TestConvertArgs(t *testing.T) {
 	r.NoError(mock.ExpectationsWereMet())
 }
 
-type ConvDemo struct {
+type ConvSample struct {
 	Field1 *ConvStruct
 	Field2 ConvInt
 	Field3 ConvSlice

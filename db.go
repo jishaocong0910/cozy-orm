@@ -160,9 +160,9 @@ type Config struct {
 
 	DBType              DBType
 	ParamPrefix         string
+	IdentifierDelimiter IdentifierDelimiter
 	GetGeneratedKeyMode GetGeneratedKeyMode
 	PageMode            PageMode
-	IdentifierDelimiter IdentifierDelimiter
 }
 
 func (c Config) Build() *DB {
@@ -302,7 +302,7 @@ func (c *columnPolicyConfig) UseUpdateTime() *columnPolicyConfig {
 
 func (c *columnPolicyConfig) UseRowVersion() *columnPolicyConfig {
 	c.OnInsert().Value(false, true, func(ctx context.Context) any {
-		return 1
+		return int8(1)
 	}).OnUpdate().Text(true, true, func(ctx context.Context) string {
 		return c.column + " + 1"
 	})
@@ -314,13 +314,13 @@ func (c *columnPolicyConfig) isDefault() bool {
 }
 
 type assignedPolicyConfig struct {
-	parent     *columnPolicyConfig
-	force      bool
-	batchReuse bool
-	never      bool
-	isText     bool
-	value      func(ctx context.Context) any
-	text       func(ctx context.Context) string
+	parent       *columnPolicyConfig
+	force        bool
+	batchReuse   bool
+	never        bool
+	isText       bool
+	valueHandler func(ctx context.Context) any
+	textHandler  func(ctx context.Context) string
 }
 
 func (c *assignedPolicyConfig) Never() *columnPolicyConfig {
@@ -328,18 +328,18 @@ func (c *assignedPolicyConfig) Never() *columnPolicyConfig {
 	return c.parent
 }
 
-func (c *assignedPolicyConfig) Value(force bool, batchReuse bool, value func(ctx context.Context) any) *columnPolicyConfig {
+func (c *assignedPolicyConfig) Value(force bool, batchReuse bool, handler func(ctx context.Context) any) *columnPolicyConfig {
 	c.force = force
 	c.batchReuse = batchReuse
-	c.value = value
+	c.valueHandler = handler
 	return c.parent
 }
 
-func (c *assignedPolicyConfig) Text(force bool, batchReuse bool, text func(ctx context.Context) string) *columnPolicyConfig {
+func (c *assignedPolicyConfig) Text(force bool, batchReuse bool, handler func(ctx context.Context) string) *columnPolicyConfig {
 	c.force = force
 	c.batchReuse = batchReuse
 	c.isText = true
-	c.text = text
+	c.textHandler = handler
 	return c.parent
 }
 

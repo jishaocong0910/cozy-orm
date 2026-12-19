@@ -31,7 +31,10 @@ import (
 )
 
 func MockDB(r *require.Assertions, config *Config) (*DB, sqlmock.Sqlmock) {
-	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+	db, mock, err := sqlmock.New(
+		sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual),
+		sqlmock.ValueConverterOption(MockArrayConverter{}),
+	)
 	r.NoError(err)
 
 	if config == nil {
@@ -50,6 +53,15 @@ func MockDBAndLogger(r *require.Assertions, config *Config) (*DB, *MockLogger, s
 	logger := &MockLogger{}
 	db.logger = logger
 	return db, logger, mock
+}
+
+type MockArrayConverter struct{}
+
+func (MockArrayConverter) ConvertValue(v any) (driver.Value, error) {
+	if a, ok := v.([16]byte); ok {
+		return a[:], nil
+	}
+	return driver.DefaultParameterConverter.ConvertValue(v)
 }
 
 func convertId[T any](id int64) any {
@@ -142,13 +154,13 @@ type UserStatus int
 
 type UserLevel string
 
-func (u UserLevel) ToArg() int8 {
+func (u UserLevel) ToArg() *int8 {
 	i, _ := strconv.ParseInt(string(u), 10, 8)
-	return int8(i)
+	return new(int8(i))
 }
 
-func (u *UserLevel) ToField(src int8) {
-	str := strconv.FormatInt(int64(src), 10)
+func (u *UserLevel) ToField(src *int8) {
+	str := strconv.FormatInt(int64(*src), 10)
 	*u = UserLevel(str)
 }
 
@@ -270,3 +282,9 @@ func (a OutArg) Match(v driver.Value) bool {
 	}
 	return false
 }
+
+type MyString string
+
+type MyBytes []byte
+
+type MyArray [16]byte

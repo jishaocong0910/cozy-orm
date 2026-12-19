@@ -26,7 +26,7 @@ func TestSQLBuilder_Text(t *testing.T) {
 	{
 		b := newSQLBuilder("", IdentifierDelimiter_.UNDEFINED)
 		b.Text("a")
-		b.Text(" ").Accept(AcceptDemo{})
+		b.Text(" ").Accept(AcceptSample{})
 		b.Text(" ").ForEach(b.Sep(","), []string{"s1", "s2", "s3"}, func(_ int, t string) {
 			b.Text(t)
 		})
@@ -70,8 +70,8 @@ func TestSQLBuilder_Text(t *testing.T) {
 	}
 }
 
-type AcceptDemo struct{}
+type AcceptSample struct{}
 
-func (a AcceptDemo) WriteSQL(b *SQLBuilder) {
+func (a AcceptSample) WriteSQL(b *SQLBuilder) {
 	b.Text("test accept")
 }

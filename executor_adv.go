@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -256,63 +257,59 @@ func (i *insert[E]) Do() (affected int64, err error) {
 		return 0, nil
 	}
 
-	insertedColumns := i.ei.getColumns(i.entities[0], nil,
-		newSet(i.requiredColumns...).concat(i.ei.insertPolicy.forceColumnSet, i.ei.insertPolicy.defaultColumnSet),
-		i.ei.insertPolicy.ignoredColumnSet)
-
-	if len(i.ei.autoColumns) > 0 {
+	am := i._getAssignedManager()
+	if len(i.ei.insertAutoColumns) > 0 {
 		switch i.executor.db.getGeneratedKeyMode.ID {
 		case GetGeneratedKeyMode_.FirstInsertId.ID, GetGeneratedKeyMode_.LastInsertId.ID:
-			return i._doGetGeneratedKeyByIdentity(insertedColumns)
+			return i._doGetGeneratedKeyByIdentity(am)
 		case GetGeneratedKeyMode_.InsertReturning.ID:
-			return i._doGetGeneratedKeyByInsertReturning(insertedColumns)
+			return i._doGetGeneratedKeyByInsertReturning(am)
 		case GetGeneratedKeyMode_.SQLServer.ID:
-			return i._doGetGeneratedKeyForSQLServer(insertedColumns)
+			return i._doGetGeneratedKeyForSQLServer(am)
 		case GetGeneratedKeyMode_.Oracle.ID:
-			return i._doGetGeneratedKeyForOracle(insertedColumns)
+			return i._doGetGeneratedKeyForOracle(am)
 		}
 	}
-	return i._doDefault(insertedColumns)
+	return i._doDefault(am)
 }
 
-func (i *insert[E]) _doDefault(insertedColumns []string) (int64, error) {
+func (i *insert[E]) _doDefault(am *insertAssignedManager[E]) (int64, error) {
 	if len(i.entities) > 1 && i.executor.db.insertAllMode {
-		return i._doInsertAllMode(insertedColumns)
+		return i._doInsertAllMode(am)
 	}
 	return newMutation(i.executor).BuildSql(func(b *SQLBuilder) {
-		i._writeColumnList(b, insertedColumns)
-		i._writeValuesListAndSetArgs(b, insertedColumns)
+		i._writeColumnList(b, am.insertedColumns)
+		i._writeValuesListAndSetArgs(b, am)
 	}).Do()
 }
 
 // 专门兼容Oracle
-func (i *insert[E]) _doInsertAllMode(insertedColumns []string) (int64, error) {
+func (i *insert[E]) _doInsertAllMode(am *insertAssignedManager[E]) (int64, error) {
 	return newMutation(i.executor).BuildSql(func(b *SQLBuilder) {
-		am := i._getAssignedManager(insertedColumns)
 		b.Text("INSERT ALL ").ForEach(b.Sep(" "), i.entities, func(j int, entity *E) {
-			b.Text("INTO ").Quote(i.ei.table).ForEach(b.SepWrap("(", ", ", ")"), insertedColumns, func(_ int, column string) {
+			b.Text("INTO ").Quote(i.ei.table).ForEach(b.SepWrap("(", ", ", ")"), am.insertedColumns, func(_ int, column string) {
 				b.Quote(column)
 			})
-			b.Text(" VALUES").ForEach(b.SepWrap("(", ", ", ")"), insertedColumns, func(_ int, column string) {
-				b.accept(am.getByEntityIndex(column, j))
+			b.Text(" VALUES").ForEach(b.SepWrap("(", ", ", ")"), am.insertedColumns, func(_ int, column string) {
+				b.accept(am.getValueWriter(column, j))
 			})
 		})
 		b.Text(" SELECT 1 FROM DUAL")
 	}).Do()
 }
 
-func (i *insert[E]) _doGetGeneratedKeyByIdentity(insertedColumns []string) (int64, error) {
+func (i *insert[E]) _doGetGeneratedKeyByIdentity(am *insertAssignedManager[E]) (int64, error) {
 	return newMutation(i.executor).MapIdentity[E](i.entities...).BuildSql(func(b *SQLBuilder) {
-		i._writeColumnList(b, insertedColumns)
-		i._writeValuesListAndSetArgs(b, insertedColumns)
+		i._writeColumnList(b, am.insertedColumns)
+		i._writeValuesListAndSetArgs(b, am)
 	}).Do()
 }
 
-func (i *insert[E]) _doGetGeneratedKeyByInsertReturning(insertedColumns []string) (affected int64, err error) {
+func (i *insert[E]) _doGetGeneratedKeyByInsertReturning(am *insertAssignedManager[E]) (affected int64, err error) {
 	_, err = newQuery[E](i.executor).Map(i.entities...).BuildSql(func(b *SQLBuilder) {
-		i._writeColumnList(b, insertedColumns)
-		i._writeValuesListAndSetArgs(b, insertedColumns)
-		b.ForEach(b.SepWrapOpt(" RETURNING ", ", ", ""), i.ei.autoColumns, func(_ int, column string) {
+		i._writeColumnList(b, am.insertedColumns)
+		i._writeValuesListAndSetArgs(b, am)
+		b.ForEach(b.SepWrapOpt(" RETURNING ", ", ", ""), i.ei.insertAutoColumns, func(_ int, column string) {
 			b.Quote(column)
 		})
 	}).Do()
@@ -322,13 +319,13 @@ func (i *insert[E]) _doGetGeneratedKeyByInsertReturning(insertedColumns []string
 	return
 }
 
-func (i *insert[E]) _doGetGeneratedKeyForSQLServer(insertedColumns []string) (affected int64, err error) {
+func (i *insert[E]) _doGetGeneratedKeyForSQLServer(am *insertAssignedManager[E]) (affected int64, err error) {
 	_, err = newQuery[E](i.executor).Map(i.entities...).BuildSql(func(b *SQLBuilder) {
-		i._writeColumnList(b, insertedColumns)
-		b.ForEach(b.SepWrapOpt(" OUTPUT ", ", ", ""), i.ei.autoColumns, func(_ int, column string) {
+		i._writeColumnList(b, am.insertedColumns)
+		b.ForEach(b.SepWrapOpt(" OUTPUT ", ", ", ""), i.ei.insertAutoColumns, func(_ int, column string) {
 			b.Text("INSERTED.").Quote(column)
 		})
-		i._writeValuesListAndSetArgs(b, insertedColumns)
+		i._writeValuesListAndSetArgs(b, am)
 	}).Do()
 	if err == nil {
 		affected = int64(len(i.entities))
@@ -336,39 +333,42 @@ func (i *insert[E]) _doGetGeneratedKeyForSQLServer(insertedColumns []string) (af
 	return
 }
 
-func (i *insert[E]) _doGetGeneratedKeyForOracle(insertedColumns []string) (affected int64, err error) {
-	if i.ei.identityConverter == nil {
-		return i._doDefault(insertedColumns)
+func (i *insert[E]) _doGetGeneratedKeyForOracle(am *insertAssignedManager[E]) (affected int64, err error) {
+	if i.ei.identityInfo == nil {
+		return i._doDefault(am)
 	}
+
+	if slices.Contains(am.insertedColumns, i.ei.identityInfo.column) {
+		return i._doDefault(am)
+	}
+
 	if len(i.entities) > 1000 {
 		return 0, checkMust(i.executor.must, errors.New("entity count cannot exceed 1000 in Oracle"))
 	}
 
 	m := newMutation(i.executor)
-	idColumn := i.ei.autoColumns[0]
 
 	if len(i.entities) == 1 {
 		var id int64
 		_, err = m.BuildSql(func(b *SQLBuilder) {
-			i._writeColumnList(b, insertedColumns)
-			i._writeValuesListAndSetArgs(b, insertedColumns)
-			b.Text(" RETURNING ").Quote(idColumn).Text(" INTO :out_id")
+			i._writeColumnList(b, am.insertedColumns)
+			i._writeValuesListAndSetArgs(b, am)
+			b.Text(" RETURNING ").Quote(i.ei.identityInfo.column).Text(" INTO :out_id")
 			b.Args(sql.Named("out_id", sql.Out{Dest: &id}))
 		}).Do()
 		if err == nil {
-			m.setIdentity(i.entities[0], i.ei, id)
+			m.populateIdentity(i.entities[0], i.ei, id)
 		}
 	} else {
 		results := string(make([]byte, 32767))
 		_, err = m.BuildSql(func(b *SQLBuilder) {
-			am := i._getAssignedManager(insertedColumns)
 			b.Text("DECLARE l_id NUMBER; l_results VARCHAR2(32767) := ''; BEGIN SAVEPOINT insert_sp;")
 			for j := 0; j < len(i.entities); j++ {
 				b.Text(" ")
-				i._writeColumnList(b, insertedColumns)
-				b.ForEach(b.SepWrap(" VALUES(", ", ", ")"), insertedColumns, func(_ int, column string) {
-					b.accept(am.getByEntityIndex(column, j))
-				}).Text(" RETURNING ").Quote(idColumn).Text(" INTO l_id; l_results := l_results || ',' || TO_CHAR(l_id);")
+				i._writeColumnList(b, am.insertedColumns)
+				b.ForEach(b.SepWrap(" VALUES(", ", ", ")"), am.insertedColumns, func(_ int, column string) {
+					b.accept(am.getValueWriter(column, j))
+				}).Text(" RETURNING ").Quote(i.ei.identityInfo.column).Text(" INTO l_id; l_results := l_results || ',' || TO_CHAR(l_id);")
 			}
 			b.Text(" :out_results := l_results; EXCEPTION WHEN OTHERS THEN ROLLBACK TO insert_sp; RAISE; END;")
 			b.Args(sql.Named("out_results", sql.Out{Dest: &results}))
@@ -376,7 +376,7 @@ func (i *insert[E]) _doGetGeneratedKeyForOracle(insertedColumns []string) (affec
 		if err == nil {
 			for j, r := range strings.Split(results, ",")[1:] {
 				id, _ := strconv.ParseInt(r, 10, 64)
-				m.setIdentity(i.entities[j], i.ei, id)
+				m.populateIdentity(i.entities[j], i.ei, id)
 			}
 		}
 	}
@@ -392,21 +392,29 @@ func (i *insert[E]) _writeColumnList(b *SQLBuilder, insertedColumns []string) {
 	})
 }
 
-func (i *insert[E]) _writeValuesListAndSetArgs(b *SQLBuilder, insertedColumns []string) {
-	am := i._getAssignedManager(insertedColumns)
+func (i *insert[E]) _writeValuesListAndSetArgs(b *SQLBuilder, am *insertAssignedManager[E]) {
 	b.Text(" VALUES").ForEach(b.Sep(", "), i.entities, func(i int, entity *E) {
-		b.ForEach(b.SepWrap("(", ", ", ")"), insertedColumns, func(_ int, column string) {
-			b.accept(am.getByEntityIndex(column, i))
+		b.ForEach(b.SepWrap("(", ", ", ")"), am.insertedColumns, func(_ int, column string) {
+			b.accept(am.getValueWriter(column, i))
 		})
 	})
 }
 
-func (i *insert[E]) _getAssignedManager(insertedColumns []string) *assignedManager {
+func (i *insert[E]) _getAssignedManager() *insertAssignedManager[E] {
+	insertedColumns := i.ei.getColumns(i.entities[0], nil,
+		newSet(i.requiredColumns...).concat(i.ei.insertPolicy.forceColumnSet, i.ei.insertPolicy.defaultColumnSet),
+		i.ei.insertPolicy.ignoredColumnSet)
+
 	entityValueMaps := make([]map[string]any, 0, len(i.entities))
 	for _, entity := range i.entities {
 		entityValueMaps = append(entityValueMaps, i.ei.getValueMap(entity, insertedColumns))
 	}
-	return newAssignedManager(i.executor.ctx, i.ei.insertPolicy, entityValueMaps, nil)
+	return &insertAssignedManager[E]{
+		i:               i,
+		insertedColumns: insertedColumns,
+		entityValueMaps: entityValueMaps,
+		policyManager:   newPolicyAssignedManager(i.executor.ctx, i.ei.insertPolicy),
+	}
 }
 
 func newInsert[E any](ctx context.Context, db *DB) *insert[E] {
@@ -508,20 +516,19 @@ func (u *update[E]) Do() (affected int64, err error) {
 			return
 		}
 
-		entityValueMap := u.ei.getValueMap(u.entity, updatedColumns, u.ei.pkColumns)
+		am := u._getAssignedManager(updatedColumns)
 		c := newCond(nil)
 		if len(u.ei.pkColumns) > 0 && u.entity != nil {
 			for _, column := range u.ei.pkColumns {
-				if v, ok := entityValueMap[column]; ok {
+				if v := am.getValue(column); v != nil {
 					c.Eq(column, v)
 				}
 			}
 		}
 		c.add(u.cond)
 
-		am := newAssignedManager(u.mutation.ctx, u.ei.updatePolicy, []map[string]any{u.ei.getValueMap(u.entity, updatedColumns)}, u.assignment)
 		b.Text("UPDATE ").Quote(u.ei.table).Text(" SET ").ForEach(b.Sep(", "), updatedColumns, func(_ int, column string) {
-			b.Quote(column).Text(" = ").accept(am.getByEntityIndex(column, 0))
+			b.Quote(column).Text(" = ").accept(am.getValueWriter(column))
 		}).accept(where{
 			cond:           c,
 			policy:         u.ei.deleteSoftlyPolicy,
@@ -529,6 +536,14 @@ func (u *update[E]) Do() (affected int64, err error) {
 			safety:         !u.skipSafety,
 		})
 	}).Do()
+}
+
+func (u *update[E]) _getAssignedManager(updatedColumns []string) *updateAssignedManager {
+	return &updateAssignedManager{
+		entityValueMap: u.ei.getValueMap(u.entity, updatedColumns, u.ei.pkColumns),
+		assignment:     u.assignment,
+		policyManager:  newPolicyAssignedManager(u.mutation.ctx, u.ei.updatePolicy),
+	}
 }
 
 func newUpdate[E any](ctx context.Context, db *DB) *update[E] {
@@ -632,22 +647,19 @@ func (u *updateBatch[E]) Do() (affected int64, err error) {
 			return
 		}
 
-		entityValueMaps := make([]map[string]any, 0, len(u.entities))
+		am := u._getAssignedManager(updatedColumns)
 		pkValues := make([]any, 0, len(u.entities))
-		for i, entity := range u.entities {
-			entityValueMap := u.ei.getValueMap(entity, updatedColumns, u.ei.pkColumns)
-			pkValue := entityValueMap[pkColumn]
+		for i := 0; i < len(u.entities); i++ {
+			pkValue := am.getValue(pkColumn, i)
 			if pkValue == nil {
 				b.Error(fmt.Errorf("field '%s' is nil at index %d of entities", u.ei.columnToFieldInfoMap[pkColumn].name, i))
 				return
 			}
 			pkValues = append(pkValues, pkValue)
-			entityValueMaps = append(entityValueMaps, entityValueMap)
 		}
 
-		am := newAssignedManager(u.mutation.ctx, u.ei.updatePolicy, entityValueMaps, u.assignment)
 		b.Text("UPDATE ").Quote(u.ei.table).Text(" SET ").ForEach(b.Sep(", "), updatedColumns, func(i int, column string) {
-			b.Quote(column).Text(" = ").accept(am.getCasePkColumn(column, pkColumn))
+			b.Quote(column).Text(" = ").accept(am.getValueWriter(column, pkColumn))
 		})
 
 		c := newCond(nil)
@@ -663,6 +675,19 @@ func (u *updateBatch[E]) Do() (affected int64, err error) {
 			safety:         true,
 		})
 	}).Do()
+}
+
+func (u *updateBatch[E]) _getAssignedManager(updateColumns []string) *updateBatchAssignedManager {
+	entityValueMaps := make([]map[string]any, 0, len(u.entities))
+	for _, entity := range u.entities {
+		entityValueMaps = append(entityValueMaps, u.ei.getValueMap(entity, updateColumns, u.ei.pkColumns))
+	}
+
+	return &updateBatchAssignedManager{
+		entityValueMaps: entityValueMaps,
+		assignment:      u.assignment,
+		policyManager:   newPolicyAssignedManager(u.mutation.ctx, u.ei.updatePolicy),
+	}
 }
 
 func newUpdateBatch[E any](ctx context.Context, db *DB) *updateBatch[E] {
@@ -976,59 +1001,167 @@ func (a assignedCaseItem) writeSQL(b *SQLBuilder) {
 	b.Text(" WHEN ").Arg(a.caseValue).Text(" THEN ").accept(a.thenValue)
 }
 
-func newAssignedManager(ctx context.Context, policy assignedPolicy, entityValueMaps []map[string]any, assignment *Assignment) *assignedManager {
-	return &assignedManager{
-		ctx:                     ctx,
-		policy:                  policy,
-		entityValueMaps:         entityValueMaps,
-		assignment:              assignment,
-		reusePolicyValueWriters: make(map[string]valueWriter, len(policy.reusedColumnSet)),
+type insertAssignedManager[E any] struct {
+	i               *insert[E]
+	insertedColumns []string
+	entityValueMaps []map[string]any
+	policyManager   *policyAssignedManager
+}
+
+func (m *insertAssignedManager[E]) getValueWriter(column string, entityIndex int) valueWriter {
+	if m.policyManager.policy.forceColumnSet.contains(column) {
+		vw := m.policyManager.getPolicyValueWriter(column)
+		m._populateEntity(column, entityIndex, vw)
+		return vw
+	}
+	if value, ok := m.entityValueMaps[entityIndex][column]; ok {
+		return assignedValue{value: value}
+	}
+	if m.policyManager.policy.defaultColumnSet.contains(column) {
+		vw := m.policyManager.getPolicyValueWriter(column)
+		m._populateEntity(column, entityIndex, vw)
+		return vw
+	}
+	return assignedValue{value: nil}
+}
+
+func (m *insertAssignedManager[E]) _populateEntity(column string, entityIndex int, vw valueWriter) {
+	assigned, ok := vw.(assignedValue)
+	if !ok || assigned.value == nil {
+		return
+	}
+
+	value := reflect.ValueOf(assigned.value)
+	if isValidKind(value.Kind()) && value.IsNil() {
+		return
+	}
+
+	field := reflect.ValueOf(m.i.entities[entityIndex]).Elem().Field(m.i.ei.columnToFieldInfoMap[column].index)
+	switch field.Kind() {
+	case reflect.Pointer:
+		targetType := field.Type().Elem()
+		value = reflect.Indirect(value)
+		valueType := value.Type()
+		if valueType == targetType {
+			p := reflect.New(targetType)
+			p.Elem().Set(value)
+			field.Set(p)
+			return
+		}
+		if isImplementConverter(field.Type()) || isImplementValuer(field.Type()) ||
+			isImplementConverter(valueType) || isImplementValuer(valueType) {
+			return
+		}
+
+		var canConvert bool
+		switch targetType.Kind() {
+		case reflect.String, reflect.Bool:
+			canConvert = value.Kind() == targetType.Kind()
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			canConvert = value.CanInt() && !targetType.OverflowInt(value.Int())
+		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+			canConvert = value.CanUint() && !targetType.OverflowUint(value.Uint())
+		case reflect.Float32, reflect.Float64:
+			canConvert = value.CanFloat() && valueType.Bits() <= targetType.Bits()
+		case reflect.Array:
+			canConvert = value.Kind() == reflect.Array && valueType.ConvertibleTo(targetType)
+		}
+
+		if canConvert {
+			p := reflect.New(targetType)
+			p.Elem().Set(value.Convert(targetType))
+			field.Set(p)
+		}
+	case reflect.Slice, reflect.Map:
+		targetType := field.Type()
+		valueType := value.Type()
+		if valueType == targetType {
+			field.Set(value)
+			return
+		}
+		if isImplementConverter(field.Type()) || isImplementValuer(field.Type()) ||
+			isImplementConverter(valueType) || isImplementValuer(valueType) {
+			return
+		}
+		if valueType.AssignableTo(targetType) {
+			field.Set(value)
+		}
 	}
 }
 
-type assignedManager struct {
-	ctx                     context.Context
-	policy                  assignedPolicy
-	entityValueMaps         []map[string]any
-	assignment              *Assignment
-	reusePolicyValueWriters map[string]valueWriter
+type updateAssignedManager struct {
+	entityValueMap map[string]any
+	assignment     *Assignment
+	policyManager  *policyAssignedManager
 }
 
-func (a *assignedManager) getCasePkColumn(column string, pkColumn string) valueWriter {
-	if a.policy.forceColumnSet.contains(column) {
-		if len(a.entityValueMaps) == 1 || a.policy.reusedColumnSet.contains(column) {
-			return a._getPolicyValueWriter(column)
+func (m *updateAssignedManager) getValue(column string) any {
+	return m.entityValueMap[column]
+}
+
+func (m *updateAssignedManager) getValueWriter(column string) valueWriter {
+	if m.policyManager.policy.forceColumnSet.contains(column) {
+		return m.policyManager.getPolicyValueWriter(column)
+	}
+	if m.assignment != nil {
+		if vw, ok := m.assignment.valueWriterMap[column]; ok {
+			return vw
 		}
-		caseItems := make([]assignedCaseItem, 0, len(a.entityValueMaps))
-		for _, entityValueMap := range a.entityValueMaps {
+	}
+	if value, ok := m.entityValueMap[column]; ok {
+		return assignedValue{value: value}
+	}
+	if m.policyManager.policy.defaultColumnSet.contains(column) {
+		return m.policyManager.getPolicyValueWriter(column)
+	}
+	return assignedValue{value: nil}
+}
+
+type updateBatchAssignedManager struct {
+	entityValueMaps []map[string]any
+	assignment      *Assignment
+	policyManager   *policyAssignedManager
+}
+
+func (m *updateBatchAssignedManager) getValue(column string, entityIndex int) any {
+	return m.entityValueMaps[entityIndex][column]
+}
+
+func (m *updateBatchAssignedManager) getValueWriter(column string, pkColumn string) valueWriter {
+	if m.policyManager.policy.forceColumnSet.contains(column) {
+		if len(m.entityValueMaps) == 1 || m.policyManager.policy.reusedColumnSet.contains(column) {
+			return m.policyManager.getPolicyValueWriter(column)
+		}
+		caseItems := make([]assignedCaseItem, 0, len(m.entityValueMaps))
+		for _, entityValueMap := range m.entityValueMaps {
 			caseItems = append(caseItems, assignedCaseItem{
 				caseValue: entityValueMap[pkColumn],
-				thenValue: a._getPolicyValueWriter(column),
+				thenValue: m.policyManager.getPolicyValueWriter(column),
 			})
 		}
 		return assignedCases{pkColumn: pkColumn, caseItems: caseItems}
 	}
-	if a.assignment != nil {
-		if vw, ok := a.assignment.valueWriterMap[column]; ok {
+	if m.assignment != nil {
+		if vw, ok := m.assignment.valueWriterMap[column]; ok {
 			return vw
 		}
 	}
-	if len(a.entityValueMaps) == 1 {
-		if value, ok := a.entityValueMaps[0][column]; ok {
+	if len(m.entityValueMaps) == 1 {
+		if value, ok := m.entityValueMaps[0][column]; ok {
 			return assignedValue{value: value}
 		}
-		if a.policy.defaultColumnSet.contains(column) {
-			return a._getPolicyValueWriter(column)
+		if m.policyManager.policy.defaultColumnSet.contains(column) {
+			return m.policyManager.getPolicyValueWriter(column)
 		}
 	} else {
 		allNil := true
-		caseItems := make([]assignedCaseItem, 0, len(a.entityValueMaps))
-		for _, entityValueMap := range a.entityValueMaps {
+		caseItems := make([]assignedCaseItem, 0, len(m.entityValueMaps))
+		for _, entityValueMap := range m.entityValueMaps {
 			var thenValue valueWriter
 			if value, ok := entityValueMap[column]; ok {
 				thenValue = assignedValue{value: value}
-			} else if a.policy.defaultColumnSet.contains(column) {
-				thenValue = a._getPolicyValueWriter(column)
+			} else if m.policyManager.policy.defaultColumnSet.contains(column) {
+				thenValue = m.policyManager.getPolicyValueWriter(column)
 			} else {
 				thenValue = assignedValue{value: value}
 			}
@@ -1038,7 +1171,7 @@ func (a *assignedManager) getCasePkColumn(column string, pkColumn string) valueW
 				thenValue: thenValue,
 			})
 
-			if v, ok := thenValue.(assignedValue); ok && v.value != nil {
+			if v, ok := thenValue.(assignedValue); !ok || v.value != nil {
 				allNil = false
 			}
 		}
@@ -1050,39 +1183,35 @@ func (a *assignedManager) getCasePkColumn(column string, pkColumn string) valueW
 	return assignedValue{value: nil}
 }
 
-func (a *assignedManager) getByEntityIndex(column string, entityIndex int) valueWriter {
-	if a.policy.forceColumnSet.contains(column) {
-		return a._getPolicyValueWriter(column)
+func newPolicyAssignedManager(ctx context.Context, policy assignedPolicy) *policyAssignedManager {
+	return &policyAssignedManager{
+		ctx:                     ctx,
+		policy:                  policy,
+		reusePolicyValueWriters: make(map[string]valueWriter, len(policy.reusedColumnSet)),
 	}
-	if a.assignment != nil {
-		if vw, ok := a.assignment.valueWriterMap[column]; ok {
-			return vw
-		}
-	}
-	if value, ok := a.entityValueMaps[entityIndex][column]; ok {
-		return assignedValue{value: value}
-	}
-	if a.policy.defaultColumnSet.contains(column) {
-		return a._getPolicyValueWriter(column)
-	}
-	return assignedValue{value: nil}
 }
 
-func (a *assignedManager) _getPolicyValueWriter(column string) valueWriter {
-	if vw, ok := a.reusePolicyValueWriters[column]; ok {
+type policyAssignedManager struct {
+	ctx                     context.Context
+	policy                  assignedPolicy
+	reusePolicyValueWriters map[string]valueWriter
+}
+
+func (m *policyAssignedManager) getPolicyValueWriter(column string) valueWriter {
+	if vw, ok := m.reusePolicyValueWriters[column]; ok {
 		return vw
 	}
-	var vm valueWriter
-	p := a.policy.assignedValueMap[column]
+	var vw valueWriter
+	p := m.policy.assignedValueMap[column]
 	if p.isText {
-		vm = assignedExpr{expr: (&Expr{}).Text(p.text(a.ctx))}
+		vw = assignedExpr{expr: (&Expr{}).Text(p.textHandler(m.ctx))}
 	} else {
-		vm = assignedValue{value: p.value(a.ctx)}
+		vw = assignedValue{value: p.valueHandler(m.ctx)}
 	}
-	if a.policy.reusedColumnSet.contains(column) {
-		a.reusePolicyValueWriters[column] = vm
+	if m.policy.reusedColumnSet.contains(column) {
+		m.reusePolicyValueWriters[column] = vw
 	}
-	return vm
+	return vw
 }
 
 type where struct {
@@ -1281,7 +1410,7 @@ func (c *Cond) Or() *Cond {
 	return c
 }
 
-func (c *Cond) Sub(handler func(c *Cond)) *Cond {
+func (c *Cond) Group(handler func(c *Cond)) *Cond {
 	if handler != nil {
 		c2 := newCond(c.ei)
 		handler(c2)

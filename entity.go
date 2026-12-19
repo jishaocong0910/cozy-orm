@@ -77,11 +77,12 @@ type entityInfo struct {
 	aliasToColumnMap     map[string]string
 	pkColumns            []string
 	autoColumns          []string
-	autoStep             int64
-	identityConverter    func(id int64) reflect.Value
-	insertPolicy         assignedPolicy
-	updatePolicy         assignedPolicy
-	deleteSoftlyPolicy   deleteSoftlyPolicy
+	identityInfo         *identityInfo
+
+	insertAutoColumns  []string
+	insertPolicy       assignedPolicy
+	updatePolicy       assignedPolicy
+	deleteSoftlyPolicy deleteSoftlyPolicy
 
 	demandColumns               sync.Map
 	registerOnDemandColumnsLock sync.Mutex
@@ -141,10 +142,10 @@ func (e *entityInfo) getValueMap(entity any, columns ...[]string) map[string]any
 	valueMap = make(map[string]any, size)
 	for _, cols := range columns {
 		for _, column := range cols {
-			if f, ok := e.columnToFieldInfoMap[column]; ok {
-				vf := v.Field(f.index)
-				if !vf.IsNil() {
-					valueMap[column] = vf.Interface()
+			if fi, ok := e.columnToFieldInfoMap[column]; ok {
+				field := v.Field(fi.index)
+				if !field.IsNil() {
+					valueMap[column] = field.Interface()
 				}
 			}
 		}
@@ -226,11 +227,9 @@ func (e *entityInfo) _registerField(tf reflect.StructField, tag fieldTag, column
 		e.autoColumns = append(e.autoColumns, column)
 		if getGeneratedKeyMode.Is(GetGeneratedKeyMode_.FirstInsertId, GetGeneratedKeyMode_.LastInsertId, GetGeneratedKeyMode_.Oracle) {
 			if len(e.autoColumns) > 1 {
-				e.autoStep = 0
-				e.identityConverter = nil
+				e.identityInfo = nil
 			} else if a, ok := identityConverterMap[tf.Type]; ok {
-				e.autoStep = tag.auto
-				e.identityConverter = a
+				e.identityInfo = &identityInfo{column: column, autoStep: tag.auto, identityConverter: a}
 			}
 		}
 	}
@@ -275,11 +274,26 @@ func (e *entityInfo) _registerPolicy(columnPolicyConfigs ColumnPolicyConfigs) {
 	e.insertPolicy.loadConfig(columnOnInsertMap)
 	e.updatePolicy.loadConfig(columnOnUpdateMap)
 	e.deleteSoftlyPolicy.loadConfig(finalDeleteSoftlyPolicyConfig, e.pkColumns)
+
+	var insertAutoColumns []string
+	for _, column := range e.autoColumns {
+		if policy, ok := e.insertPolicy.assignedValueMap[column]; ok && !policy.isText {
+			continue
+		}
+		insertAutoColumns = append(insertAutoColumns, column)
+	}
+	e.insertAutoColumns = insertAutoColumns
 }
 
 type fieldInfo struct {
 	index int
 	name  string
+}
+
+type identityInfo struct {
+	column            string
+	autoStep          int64
+	identityConverter func(id int64) reflect.Value
 }
 
 type assignedPolicy struct {
@@ -313,9 +327,9 @@ func (p *assignedPolicy) loadConfig(columnOnInsertMap map[string]*assignedPolicy
 			defaultColumnSet.add(column)
 		}
 		assignedValueMap[column] = assignedValuePolicy{
-			isText: config.isText,
-			value:  config.value,
-			text:   config.text,
+			isText:       config.isText,
+			valueHandler: config.valueHandler,
+			textHandler:  config.textHandler,
 		}
 	}
 	if len(ignoredColumnSet) > 0 {
@@ -341,9 +355,9 @@ func (p *assignedPolicy) loadConfig(columnOnInsertMap map[string]*assignedPolicy
 }
 
 type assignedValuePolicy struct {
-	isText bool
-	value  func(ctx context.Context) any
-	text   func(ctx context.Context) string
+	isText       bool
+	valueHandler func(ctx context.Context) any
+	textHandler  func(ctx context.Context) string
 }
 
 type deleteSoftlyPolicy struct {

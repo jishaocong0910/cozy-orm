@@ -60,17 +60,17 @@ func TestIsValidFieldType(t *testing.T) {
 
 func TestIsImplementConvert(t *testing.T) {
 	r := require.New(t)
-	r.True(isImplementConverter(reflect.TypeFor[*ImplementConvertDemo]()))
-	r.True(isImplementConverter(reflect.TypeFor[*ImplementConvertDemo2]()))
-	r.False(isImplementConverter(reflect.TypeFor[*ImplementConvertDemo3]()))
-	r.False(isImplementConverter(reflect.TypeFor[*ImplementConvertDemo4]()))
-	r.False(isImplementConverter(reflect.TypeFor[*ImplementConvertDemo5]()))
-	r.False(isImplementConverter(reflect.TypeFor[*ImplementConvertDemo6]()))
-	r.False(isImplementConverter(reflect.TypeFor[*ImplementConvertDemo7]()))
-	r.False(isImplementConverter(reflect.TypeFor[*ImplementConvertDemo8]()))
-	r.False(isImplementConverter(reflect.TypeFor[*ImplementConvertDemo9]()))
-	r.False(isImplementConverter(reflect.TypeFor[*ImplementConvertDemo10]()))
-	r.False(isImplementConverter(reflect.TypeFor[*ImplementConvertDemo11]()))
+	r.True(isImplementConverter(reflect.TypeFor[*ImplementConvertSample]()))
+	r.True(isImplementConverter(reflect.TypeFor[*ImplementConvertSample2]()))
+	r.False(isImplementConverter(reflect.TypeFor[*ImplementConvertSample3]()))
+	r.False(isImplementConverter(reflect.TypeFor[*ImplementConvertSample4]()))
+	r.False(isImplementConverter(reflect.TypeFor[*ImplementConvertSample5]()))
+	r.False(isImplementConverter(reflect.TypeFor[*ImplementConvertSample6]()))
+	r.False(isImplementConverter(reflect.TypeFor[*ImplementConvertSample7]()))
+	r.False(isImplementConverter(reflect.TypeFor[*ImplementConvertSample8]()))
+	r.False(isImplementConverter(reflect.TypeFor[*ImplementConvertSample9]()))
+	r.False(isImplementConverter(reflect.TypeFor[*ImplementConvertSample10]()))
+	r.False(isImplementConverter(reflect.TypeFor[*ImplementConvertSample11]()))
 }
 
 func TestIsTupleType(t *testing.T) {
@@ -207,110 +207,110 @@ func (s ScannerValuerMap) Scan(src any) error {
 	return nil
 }
 
-type ImplementConvertDemo struct {
+type ImplementConvertSample struct {
 }
 
-func (d ImplementConvertDemo) ToArg() string {
+func (d ImplementConvertSample) ToArg() string {
 	return ""
 }
 
-func (d *ImplementConvertDemo) ToField(string) {
+func (d *ImplementConvertSample) ToField(string) {
 }
 
-type ImplementConvertDemo2 struct {
+type ImplementConvertSample2 struct {
 }
 
-func (d *ImplementConvertDemo2) ToArg() string {
+func (d *ImplementConvertSample2) ToArg() string {
 	return ""
 }
 
-func (d *ImplementConvertDemo2) ToField(string) {
+func (d *ImplementConvertSample2) ToField(string) {
 }
 
-type ImplementConvertDemo3 struct {
+type ImplementConvertSample3 struct {
 }
 
-func (d *ImplementConvertDemo3) ToArg(string) string {
+func (d *ImplementConvertSample3) ToArg(string) string {
 	return ""
 }
 
-func (d *ImplementConvertDemo3) ToField(string) {
+func (d *ImplementConvertSample3) ToField(string) {
 }
 
-type ImplementConvertDemo4 struct {
+type ImplementConvertSample4 struct {
 }
 
-func (d *ImplementConvertDemo4) ToArg() (string, string) {
+func (d *ImplementConvertSample4) ToArg() (string, string) {
 	return "", ""
 }
 
-func (d *ImplementConvertDemo4) ToField(string) {
+func (d *ImplementConvertSample4) ToField(string) {
 }
 
-type ImplementConvertDemo5 struct {
+type ImplementConvertSample5 struct {
 }
 
-func (d *ImplementConvertDemo5) ToArg() ConvInt {
+func (d *ImplementConvertSample5) ToArg() ConvInt {
 	return 0
 }
 
-func (d *ImplementConvertDemo5) ToField(string) {
+func (d *ImplementConvertSample5) ToField(string) {
 }
 
-type ImplementConvertDemo6 struct {
+type ImplementConvertSample6 struct {
 }
 
-func (d ImplementConvertDemo6) ToArg() string {
+func (d ImplementConvertSample6) ToArg() string {
 	return ""
 }
 
-func (d *ImplementConvertDemo6) ToField(src, src2 string) {
+func (d *ImplementConvertSample6) ToField(src, src2 string) {
 }
 
-type ImplementConvertDemo7 struct {
+type ImplementConvertSample7 struct {
 }
 
-func (d ImplementConvertDemo7) ToArg() int {
+func (d ImplementConvertSample7) ToArg() int {
 	return 0
 }
 
-func (d *ImplementConvertDemo7) ToField(ConvInt) {
+func (d *ImplementConvertSample7) ToField(ConvInt) {
 }
 
-type ImplementConvertDemo8 struct {
+type ImplementConvertSample8 struct {
 }
 
-func (d ImplementConvertDemo8) ToArg() string {
+func (d ImplementConvertSample8) ToArg() string {
 	return ""
 }
 
-func (d *ImplementConvertDemo8) ToField(string) string {
+func (d *ImplementConvertSample8) ToField(string) string {
 	return ""
 }
 
-type ImplementConvertDemo9 struct {
+type ImplementConvertSample9 struct {
 }
 
-func (d ImplementConvertDemo9) ToArg() string {
+func (d ImplementConvertSample9) ToArg() string {
 	return ""
 }
 
-func (d ImplementConvertDemo9) ToField(string) {
+func (d ImplementConvertSample9) ToField(string) {
 }
 
-type ImplementConvertDemo10 struct {
+type ImplementConvertSample10 struct {
 }
 
-func (d ImplementConvertDemo10) ToArg() string {
+func (d ImplementConvertSample10) ToArg() string {
 	return ""
 }
 
-type ImplementConvertDemo11 struct {
+type ImplementConvertSample11 struct {
 }
 
-func (d *ImplementConvertDemo11) ToArg() complex64 {
+func (d *ImplementConvertSample11) ToArg() complex64 {
 	return 1 + 2i
 }
 
-func (d *ImplementConvertDemo11) ToField(complex64) {
+func (d *ImplementConvertSample11) ToField(complex64) {
 }
