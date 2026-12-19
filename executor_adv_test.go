@@ -239,9 +239,12 @@ func TestInsert_doDefault(t *testing.T) {
 					}
 					return 1
 				}),
+				NewColumnPolicyConfig("level").OnInsert().Text(true, true, func(ctx context.Context) string {
+					return "1"
+				}),
 			},
 		})
-		mock.ExpectPrepare("INSERT INTO `user`(`name`, `status`, `create_at`, `update_at`, `version`) VALUES(?, ?, ?, ?, ?), (?, ?, ?, ?, ?)").ExpectExec().
+		mock.ExpectPrepare("INSERT INTO `user`(`name`, `status`, `level`, `create_at`, `update_at`, `version`) VALUES(?, ?, 1, ?, ?, ?), (?, ?, 1, ?, ?, ?)").ExpectExec().
 			WillReturnResult(sqlmock.NewResult(1, 2)).
 			WithArgs("name1", 2, AnyTime{}, AnyTime{}, 1, "name2", 4, AnyTime{}, AnyTime{}, 1)
 
@@ -255,7 +258,7 @@ func TestInsert_doDefault(t *testing.T) {
 		r.Contains(lm.Msg, "desc: test desc")
 	}
 	{
-		type DemoEntity struct {
+		type SampleEntity struct {
 			Id   *int64 `orm:"pk"`
 			Name *string
 		}
@@ -267,16 +270,109 @@ func TestInsert_doDefault(t *testing.T) {
 		db := Config{RawDB: rawDB, DBType: DBType_.Oracle}.Build()
 		r.True(db.insertAllMode)
 
-		mock.ExpectPrepare(`INSERT ALL INTO "DEMO_ENTITY"("id", "name") VALUES(:1, :2) INTO "DEMO_ENTITY"("id", "name") VALUES(:3, :4) SELECT 1 FROM DUAL`).
+		mock.ExpectPrepare(`INSERT ALL INTO "SAMPLE_ENTITY"("id", "name") VALUES(:1, :2) INTO "SAMPLE_ENTITY"("id", "name") VALUES(:3, :4) SELECT 1 FROM DUAL`).
 			ExpectExec().WithArgs(1, "name1", 2, "name2").
 			WillReturnResult(sqlmock.NewResult(0, 2))
-		affected, err := db.Insert[DemoEntity](nil).Entities(
-			&DemoEntity{Id: new(int64(1)), Name: new("name1")},
-			&DemoEntity{Id: new(int64(2)), Name: new("name2")},
+		affected, err := db.Insert[SampleEntity](nil).Entities(
+			&SampleEntity{Id: new(int64(1)), Name: new("name1")},
+			&SampleEntity{Id: new(int64(2)), Name: new("name2")},
 		).Do()
 		r.NoError(err)
 		r.Equal(int64(2), affected)
 		r.NoError(mock.ExpectationsWereMet())
+	}
+}
+
+func TestInsert_OnInsertValue_PopulateEntity(t *testing.T) {
+	r := require.New(t)
+	{
+		type SampleEntity struct {
+			_       struct{} `orm:"table=sample"`
+			Field1  *int
+			Field2  *int
+			Field3  *int
+			Field4  *int
+			Field5  []byte
+			Field6  *int
+			Field7  *string
+			Field8  *int64
+			Field9  *uint64
+			Field10 *float64
+			Field11 *ConvInt
+			Field12 ConvSlice
+			Field13 MyBytes
+			Field14 *MyArray
+		}
+		db, mock := MockDB(r, &Config{
+			ColumnPolicyConfigs: ColumnPolicyConfigs{
+				NewColumnPolicyConfig("field1").OnInsert().Value(true, false, func(ctx context.Context) any {
+					return nil
+				}),
+				NewColumnPolicyConfig("field2").OnInsert().Value(true, false, func(ctx context.Context) any {
+					return (*ConvInt)(nil)
+
+				}),
+				NewColumnPolicyConfig("field3").OnInsert().Value(true, false, func(ctx context.Context) any {
+					return (*string)(nil)
+				}),
+				NewColumnPolicyConfig("field4").OnInsert().Value(true, false, func(ctx context.Context) any {
+					return ([]string)(nil)
+				}),
+				NewColumnPolicyConfig("field5").OnInsert().Value(false, false, func(ctx context.Context) any {
+					return []byte{5}
+				}),
+				NewColumnPolicyConfig("field6").OnInsert().Value(false, false, func(ctx context.Context) any {
+					return new(6)
+				}),
+				NewColumnPolicyConfig("field7").OnInsert().Value(false, false, func(ctx context.Context) any {
+					return new(MyString("7"))
+				}),
+				NewColumnPolicyConfig("field8").OnInsert().Value(false, false, func(ctx context.Context) any {
+					return new(int32(8))
+				}),
+				NewColumnPolicyConfig("field9").OnInsert().Value(false, false, func(ctx context.Context) any {
+					return new(uint32(9))
+				}),
+				NewColumnPolicyConfig("field10").OnInsert().Value(false, false, func(ctx context.Context) any {
+					return new(float32(10))
+				}),
+				NewColumnPolicyConfig("field11").OnInsert().Value(false, false, func(ctx context.Context) any {
+					return 11
+				}),
+				NewColumnPolicyConfig("field12").OnInsert().Value(false, false, func(ctx context.Context) any {
+					return 12
+				}),
+				NewColumnPolicyConfig("field13").OnInsert().Value(false, false, func(ctx context.Context) any {
+					return []byte{13}
+				}),
+				NewColumnPolicyConfig("field14").OnInsert().Value(false, false, func(ctx context.Context) any {
+					return [16]byte{14}
+				}),
+			},
+		})
+		sample := &SampleEntity{Field1: new(1), Field2: new(2), Field3: new(3), Field4: new(4)}
+
+		mock.ExpectPrepare("INSERT INTO `sample`(`field1`, `field2`, `field3`, `field4`, `field5`, `field6`, `field7`, `field8`, `field9`, `field10`, `field11`, `field12`, `field13`, `field14`)"+
+			" VALUES(NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").ExpectExec().
+			WithArgs(nil, nil, nil, []byte{5}, 6, "7", 8, 9, 10.0, 11, 12, []byte{13}, [16]byte{14}).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		_, err := db.Insert[SampleEntity](nil).Entities(sample).Do()
+		r.NoError(err)
+		r.NoError(mock.ExpectationsWereMet())
+		r.Equal(1, *sample.Field1)
+		r.Equal(2, *sample.Field2)
+		r.Equal(3, *sample.Field3)
+		r.Equal(4, *sample.Field4)
+		r.Equal([]byte{5}, sample.Field5)
+		r.Equal(6, *sample.Field6)
+		r.Equal("7", *sample.Field7)
+		r.Equal(int64(8), *sample.Field8)
+		r.Equal(uint64(9), *sample.Field9)
+		r.Equal(10.0, *sample.Field10)
+		r.Nil(sample.Field11)
+		r.Nil(sample.Field12)
+		r.Equal(MyBytes{13}, sample.Field13)
+		r.Equal(MyArray{14}, *sample.Field14)
 	}
 }
 
@@ -354,20 +450,30 @@ func TestInsert_doOracle(t *testing.T) {
 		r.EqualError(err, "entity count cannot exceed 1000 in Oracle")
 	}
 	{
-		type DemoEntity struct {
+		type SampleEntity struct {
 			Id1  *string `orm:"pk;auto"`
 			Id2  *string `orm:"pk;auto"`
 			Name *string `orm:"column=name"`
 		}
-		u := &DemoEntity{Name: new("name")}
+		u := &SampleEntity{Name: new("john")}
+		db, mock := MockDB(r, &Config{DBType: DBType_.Oracle})
+		mock.ExpectPrepare("INSERT INTO \"SAMPLE_ENTITY\"(\"name\") VALUES(:1)").ExpectExec().
+			WithArgs("john").WillReturnResult(sqlmock.NewResult(0, 1))
+
+		_, err := db.Insert[SampleEntity](nil).Entities(u).Do()
+		r.NoError(err)
+		r.NoError(mock.ExpectationsWereMet())
+	}
+	{
+		users := []*User{{Id: new(int64(1)), Name: new("john")}, {Name: new("alex")}}
 		db := Config{
 			DBType: DBType_.Oracle,
 		}.Build()
 		db, mock := MockDB(r, &Config{DBType: DBType_.Oracle})
-		mock.ExpectPrepare("INSERT INTO \"DEMO_ENTITY\"(\"name\") VALUES(:1)").ExpectExec().
-			WithArgs("name").WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectPrepare("INSERT INTO \"USER\"(\"id\", \"name\") VALUES(:1, :2), (NULL, :3)").ExpectExec().
+			WithArgs(1, "john", "alex").WillReturnResult(sqlmock.NewResult(0, 1))
 
-		_, err := db.Insert[DemoEntity](nil).Entities(u).Do()
+		_, err := db.Insert[User](nil).Entities(users...).Do()
 		r.NoError(err)
 		r.NoError(mock.ExpectationsWereMet())
 	}
@@ -505,10 +611,13 @@ func TestUpdate(t *testing.T) {
 				NewColumnPolicyConfig("update_at").UseUpdateTime(),
 				NewColumnPolicyConfig("version").UseRowVersion(),
 				NewColumnPolicyConfig("deleted").OnDeleteSoftly().AssignedPkMode(0),
+				NewColumnPolicyConfig("level").OnUpdate().Text(false, true, func(ctx context.Context) string {
+					return "1"
+				}),
 			},
 		})
 
-		mock.ExpectPrepare("UPDATE `user` SET `name` = ?, `update_at` = ?, `version` = version + 1 WHERE `id` = ? AND `deleted` = ?").ExpectExec().
+		mock.ExpectPrepare("UPDATE `user` SET `name` = ?, `level` = 1, `update_at` = ?, `version` = version + 1 WHERE `id` = ? AND `deleted` = ?").ExpectExec().
 			WithArgs("abc", AnyTime{}, 1, 0).
 			WillReturnResult(sqlmock.NewResult(0, 0))
 		_, err := db.Update[User](nil).Entity(&User{Name: new("abc")}).Cond(func(c *Cond) {
@@ -516,7 +625,7 @@ func TestUpdate(t *testing.T) {
 		}).Do()
 		r.NoError(err)
 
-		mock.ExpectPrepare("UPDATE `user` SET `name` = ?, `update_at` = ?, `version` = version + 1 WHERE `id` = ?").ExpectExec().
+		mock.ExpectPrepare("UPDATE `user` SET `name` = ?, `level` = 1, `update_at` = ?, `version` = version + 1 WHERE `id` = ?").ExpectExec().
 			WithArgs("abc", AnyTime{}, 1).
 			WillReturnResult(sqlmock.NewResult(0, 0))
 		_, err = db.Update[User](nil).Entity(&User{Id: new(int64(1)), Name: new("abc"), CreateAt: new(time.Now()), Version: new(int64(5))}).
@@ -557,15 +666,15 @@ func TestUpdateBatch(t *testing.T) {
 		r.EqualError(err, "assignment error")
 	}
 	{
-		type DemoEntity struct {
+		type SampleEntity struct {
 			Id1  *string `orm:"pk;auto"`
 			Id2  *string `orm:"pk;auto"`
 			Name *string `orm:"column=name"`
 		}
 		db, _ := MockDB(r, nil)
-		affected, err := db.UpdateBatch[DemoEntity](nil).Entities(&DemoEntity{}, &DemoEntity{}).Do()
+		affected, err := db.UpdateBatch[SampleEntity](nil).Entities(&SampleEntity{}, &SampleEntity{}).Do()
 		r.Equal(int64(0), affected)
-		r.EqualError(err, "\"orm.DemoEntity\" must have exactly one field with the \"pk\" tag")
+		r.EqualError(err, "\"orm.SampleEntity\" must have exactly one field with the \"pk\" tag")
 	}
 	{
 		db, mock := MockDB(r, nil)
@@ -621,18 +730,22 @@ func TestUpdateBatch(t *testing.T) {
 				NewColumnPolicyConfig("level").OnUpdate().Text(false, true, func(ctx context.Context) string {
 					return "1"
 				}),
-				NewColumnPolicyConfig("email").OnUpdate().Value(true, false, func(ctx context.Context) any {
+				NewColumnPolicyConfig("email").OnUpdate().Text(true, false, func(ctx context.Context) string {
 					emailSuffixNum++
-					return "email" + strconv.Itoa(emailSuffixNum) + "@example.com"
+					return "'email" + strconv.Itoa(emailSuffixNum) + "@example.com'"
+				}),
+				NewColumnPolicyConfig("phone").OnUpdate().Text(false, false, func(ctx context.Context) string {
+					return "'unknown'"
 				}),
 			},
 		})
 		mock.ExpectPrepare("UPDATE `user` SET `name` = CASE `id` WHEN ? THEN ? WHEN ? THEN ? END,"+
-			" `email` = CASE `id` WHEN ? THEN ? WHEN ? THEN ? END,"+
+			" `phone` = CASE `id` WHEN ? THEN 'unknown' WHEN ? THEN 'unknown' END,"+
+			" `email` = CASE `id` WHEN ? THEN 'email1@example.com' WHEN ? THEN 'email2@example.com' END,"+
 			" `status` = CASE `id` WHEN ? THEN ? WHEN ? THEN ? END,"+
 			" `level` = CASE `id` WHEN ? THEN ? WHEN ? THEN 1 END,"+
 			" `update_at` = ?, `version` = version + 1 WHERE `id` IN(?, ?) AND `level` = ? AND `deleted` = ?").ExpectExec().
-			WithArgs(1, "a", 2, "b", 1, "email1@example.com", 2, "email2@example.com", 1, 2, 2, 0, 1, 3, 2, AnyTime{}, 1, 2, 5, 0).
+			WithArgs(1, "a", 2, "b", 1, 2, 1, 2, 1, 2, 2, 0, 1, 3, 2, AnyTime{}, 1, 2, 5, 0).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 		affected, err := db.UpdateBatch[User](nil).Entities(&User{Id: new(int64(1)), Name: new("a"), Status: new(UserStatus(2)), Level: new(UserLevel("3"))}, &User{Id: new(int64(2)), Name: new("b")}).
 			Cond(func(c *Cond) {
@@ -933,11 +1046,11 @@ func TestCond(t *testing.T) {
 	}
 }
 
-func TestCond_Sub(t *testing.T) {
+func TestCond_Group(t *testing.T) {
 	r := require.New(t)
 	{
 		a := &argFetcher{}
-		c := (&Cond{}).Sub(nil).Sub(func(c *Cond) {
+		c := (&Cond{}).Group(nil).Group(func(c *Cond) {
 			c.Eq("c1", a.next("c1")).Or().Eq("c2", a.next("c2"))
 		})
 		b := newSQLBuilder("", IdentifierDelimiter_.UNDEFINED)
@@ -947,7 +1060,7 @@ func TestCond_Sub(t *testing.T) {
 	}
 	{
 		a := &argFetcher{}
-		c := (&Cond{}).Sub(func(c *Cond) {
+		c := (&Cond{}).Group(func(c *Cond) {
 			c.Eq("c1", a.next("c1")).Or().Eq("c2", a.next("c2"))
 		}).Eq("c3", a.next("c3"))
 		b := newSQLBuilder("", IdentifierDelimiter_.UNDEFINED)
@@ -957,9 +1070,9 @@ func TestCond_Sub(t *testing.T) {
 	}
 	{
 		a := &argFetcher{}
-		c := (&Cond{}).Sub(func(c *Cond) {
-			c.Sub(func(c *Cond) {
-				c.Sub(func(c *Cond) {
+		c := (&Cond{}).Group(func(c *Cond) {
+			c.Group(func(c *Cond) {
+				c.Group(func(c *Cond) {
 					c.Eq("c1", a.next("c1")).Or().Eq("c2", a.next("c2"))
 				})
 			})
@@ -971,7 +1084,7 @@ func TestCond_Sub(t *testing.T) {
 	}
 	{
 		a := &argFetcher{}
-		c := (&Cond{}).Eq("c1", a.next("c1")).Sub(func(c *Cond) {
+		c := (&Cond{}).Eq("c1", a.next("c1")).Group(func(c *Cond) {
 			c.Eq("c2", a.next("c2")).Or().Eq("c3", a.next("c3"))
 		})
 		b := newSQLBuilder("", IdentifierDelimiter_.UNDEFINED)
@@ -981,9 +1094,9 @@ func TestCond_Sub(t *testing.T) {
 	}
 	{
 		a := &argFetcher{}
-		c := (&Cond{}).Not().Sub(func(c *Cond) {
+		c := (&Cond{}).Not().Group(func(c *Cond) {
 			c.Eq("c1", a.next("c1")).Eq("c2", a.next("c2"))
-		}).Not().Sub(func(c *Cond) {
+		}).Not().Group(func(c *Cond) {
 			c.Eq("c3", a.next("c3")).Eq("c4", a.next("c4"))
 		})
 		b := newSQLBuilder("", IdentifierDelimiter_.UNDEFINED)
@@ -993,7 +1106,7 @@ func TestCond_Sub(t *testing.T) {
 	}
 	{
 		a := &argFetcher{}
-		c := (&Cond{}).Eq("c1", a.next("c1")).Sub(func(c *Cond) {
+		c := (&Cond{}).Eq("c1", a.next("c1")).Group(func(c *Cond) {
 			c.Error(errors.New("expr error"))
 		})
 		b := newSQLBuilder("", IdentifierDelimiter_.UNDEFINED)
@@ -1030,7 +1143,7 @@ func TestCond_Expr(t *testing.T) {
 	}
 	{
 		a := &argFetcher{}
-		c := (&Cond{}).Sub(func(c *Cond) {
+		c := (&Cond{}).Group(func(c *Cond) {
 
 		}).Expr(func(c *CondExpr) {
 			c.Text("c1 = 'c1'").Text(" AND c2 = ").Arg(a.next("c2"))
@@ -1043,7 +1156,7 @@ func TestCond_Expr(t *testing.T) {
 	}
 	{
 		a := &argFetcher{}
-		c := (&Cond{}).Sub(func(c *Cond) {
+		c := (&Cond{}).Group(func(c *Cond) {
 			c.Eq("c1", a.next("c1"))
 		}).Expr(func(c *CondExpr) {
 			c.Text("c2 = 'c2'").Text(" AND c3 = ").Arg(a.next("c3"))
@@ -1067,7 +1180,7 @@ func TestCond_Expr(t *testing.T) {
 	}
 	{
 		a := &argFetcher{}
-		c := (&Cond{}).Sub(func(s *Cond) {
+		c := (&Cond{}).Group(func(s *Cond) {
 			s.Expr(func(e *CondExpr) {
 				e.Text("c1 = 1 OR c2 = 2")
 			})

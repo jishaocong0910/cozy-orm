@@ -198,29 +198,29 @@ func (m *mutation) _handleResult(result sql.Result) {
 	if err != nil {
 		return
 	}
-	if ei.identityConverter == nil {
+	if ei.identityInfo == nil {
 		return
 	}
 	for _, entity := range m.mapIdentityEntities {
 		v := reflect.ValueOf(entity).Elem()
-		field := v.Field(ei.columnToFieldInfoMap[ei.autoColumns[0]].index)
+		field := v.Field(ei.columnToFieldInfoMap[ei.identityInfo.column].index)
 		if !field.IsNil() {
 			return
 		}
 	}
 	if m.db.getGeneratedKeyMode.Is(GetGeneratedKeyMode_.LastInsertId) {
-		id = id - int64(len(m.mapIdentityEntities)-1)*ei.autoStep
+		id = id - int64(len(m.mapIdentityEntities)-1)*ei.identityInfo.autoStep
 	}
 	for _, entity := range m.mapIdentityEntities {
-		m.setIdentity(entity, ei, id)
-		id += ei.autoStep
+		m.populateIdentity(entity, ei, id)
+		id += ei.identityInfo.autoStep
 	}
 }
 
-func (m *mutation) setIdentity(entity any, ei *entityInfo, id int64) {
+func (m *mutation) populateIdentity(entity any, ei *entityInfo, id int64) {
 	v := reflect.ValueOf(entity).Elem()
-	field := v.Field(ei.columnToFieldInfoMap[ei.autoColumns[0]].index)
-	field.Set(ei.identityConverter(id))
+	field := v.Field(ei.columnToFieldInfoMap[ei.identityInfo.column].index)
+	field.Set(ei.identityInfo.identityConverter(id))
 }
 
 func newMutation(executor *executor) *mutation {

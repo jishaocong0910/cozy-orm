@@ -34,9 +34,9 @@ var isValidKind = func() func(t reflect.Kind) bool {
 	}
 }()
 
-func isValidBuiltinType(t reflect.Type) bool {
+func isStandardFieldType(t reflect.Type) bool {
 	if k := t.Kind(); k == reflect.Pointer {
-		if isBaseValueType(t.Elem()) {
+		if isStandardValueType(t.Elem()) {
 			return true
 		}
 	} else if k == reflect.Slice {
@@ -47,23 +47,15 @@ func isValidBuiltinType(t reflect.Type) bool {
 	return false
 }
 
-//go:linkname isValidFieldType github.com/jishaocong0910/cozy-orm/orm.isValidFieldType
-func isValidFieldType(t reflect.Type) bool {
-	if !isValidKind(t.Kind()) {
-		return false
-	}
-	return isValidBuiltinType(t) || isImplementConverter(t) || isImplementScannerValuer(t)
-}
-
-func isBaseValueType(t reflect.Type) bool {
-	if isBaseScalarKind(t) || isBaseStructType(t) || isBaseArrayType(t) {
+func isStandardValueType(t reflect.Type) bool {
+	if isStandardScalarKind(t) || isStandardStructType(t) || isStandardArrayType(t) {
 		return true
 	}
 	return false
 }
 
-var isBaseScalarKind = func() func(t reflect.Type) bool {
-	var baseScalarTypes = newSet(
+var isStandardScalarKind = func() func(t reflect.Type) bool {
+	var standardScalarTypes = newSet(
 		reflect.TypeFor[int](),
 		reflect.TypeFor[int8](),
 		reflect.TypeFor[int16](),
@@ -80,24 +72,24 @@ var isBaseScalarKind = func() func(t reflect.Type) bool {
 		reflect.TypeFor[string](),
 	)
 
-	var baseScalarKinds = newSetWithCap[reflect.Kind](len(baseScalarTypes))
-	for t := range baseScalarTypes {
-		baseScalarKinds.add(t.Kind())
+	var standardScalarKinds = newSetWithCap[reflect.Kind](len(standardScalarTypes))
+	for t := range standardScalarTypes {
+		standardScalarKinds.add(t.Kind())
 	}
 
 	return func(t reflect.Type) bool {
-		return baseScalarKinds.contains(t.Kind())
+		return standardScalarKinds.contains(t.Kind())
 	}
 }()
 
-var isBaseStructType = func() func(t reflect.Type) bool {
+var isStandardStructType = func() func(t reflect.Type) bool {
 	s := newSet(reflect.TypeFor[time.Time]())
 	return func(t reflect.Type) bool {
 		return s.contains(t)
 	}
 }()
 
-func isBaseArrayType(t reflect.Type) bool {
+func isStandardArrayType(t reflect.Type) bool {
 	return t.Kind() == reflect.Array && t.Elem().Kind() == reflect.Uint8
 }
 
@@ -116,9 +108,9 @@ func isImplementConverter(t reflect.Type) bool {
 		if mt.NumOut() != 1 {
 			return false
 		}
-		// 返回值基本标量类型
+		// 返回值必须是标准值类型或标准字段类型
 		vt = mt.Out(0)
-		if !isBaseValueType(vt) && !isValidBuiltinType(vt) {
+		if !isStandardValueType(vt) && !isStandardFieldType(vt) {
 			return false
 		}
 	} else {
@@ -161,9 +153,20 @@ var isImplementScannerValuer = func() func(t reflect.Type) bool {
 var isImplementValuer = func() func(t reflect.Type) bool {
 	valuerType := reflect.TypeFor[driver.Valuer]()
 	return func(t reflect.Type) bool {
+		if t.Kind() != reflect.Pointer {
+			t = reflect.PointerTo(t)
+		}
 		return t.Implements(valuerType)
 	}
 }()
+
+//go:linkname isValidFieldType github.com/jishaocong0910/cozy-orm/orm.isValidFieldType
+func isValidFieldType(t reflect.Type) bool {
+	if !isValidKind(t.Kind()) {
+		return false
+	}
+	return isStandardFieldType(t) || isImplementConverter(t) || isImplementScannerValuer(t)
+}
 
 func isEntityType(t reflect.Type) bool {
 	return t.Kind() == reflect.Struct && !isTupleType(t)

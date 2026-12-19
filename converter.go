@@ -16,6 +16,7 @@ package orm
 
 import (
 	"database/sql"
+	"database/sql/driver"
 	"reflect"
 	"sync"
 )
@@ -108,9 +109,15 @@ func registerFieldConverter(t reflect.Type) *fieldConverter {
 		}
 		method, _ := pt.MethodByName(toFieldMethodName)
 		mediumType := method.Type.In(1)
+		var ptrMedium bool
+		if mediumType.Kind() == reflect.Pointer {
+			ptrMedium = true
+			mediumType = mediumType.Elem()
+		}
 		fc = &fieldConverter{
-			ptrMediumType: reflect.PointerTo(mediumType),
-			fieldKind:     t.Kind(),
+			ptrMedium:  ptrMedium,
+			mediumType: mediumType,
+			fieldKind:  t.Kind(),
 		}
 	}
 
@@ -119,24 +126,30 @@ func registerFieldConverter(t reflect.Type) *fieldConverter {
 }
 
 type fieldConverter struct {
-	ptrMediumType reflect.Type
-	fieldKind     reflect.Kind
+	ptrMedium  bool
+	mediumType reflect.Type
+	fieldKind  reflect.Kind
 }
 
-func (c *fieldConverter) convert(field reflect.Value, value any) {
-	if value == nil {
+func (c *fieldConverter) convert(field reflect.Value, mediumValue reflect.Value) {
+	if !mediumValue.IsValid() {
 		field.SetZero()
 		return
+	}
+	if c.ptrMedium {
+		ptrMediumValue := reflect.New(mediumValue.Type())
+		ptrMediumValue.Elem().Set(mediumValue)
+		mediumValue = ptrMediumValue
 	}
 	switch c.fieldKind {
 	case reflect.Pointer:
 		field.Set(reflect.New(field.Type().Elem()))
-		field.MethodByName(toFieldMethodName).Call([]reflect.Value{reflect.ValueOf(value)})
+		field.MethodByName(toFieldMethodName).Call([]reflect.Value{mediumValue})
 	case reflect.Slice, reflect.Map:
 		field.SetZero()
 		fallthrough
 	default:
-		field.Addr().MethodByName(toFieldMethodName).Call([]reflect.Value{reflect.ValueOf(value)})
+		field.Addr().MethodByName(toFieldMethodName).Call([]reflect.Value{mediumValue})
 	}
 }
 
@@ -166,11 +179,11 @@ func convertArg(arg any) any {
 		return c.convert(v)
 	}
 
-	if isImplementValuer(v.Type()) {
+	if _, ok := arg.(driver.Valuer); ok {
 		return arg
 	}
 
-	if v.Kind() != reflect.Pointer && isImplementValuer(reflect.PointerTo(v.Type())) {
+	if v.Kind() != reflect.Pointer && isImplementValuer(v.Type()) {
 		pv := reflect.New(v.Type())
 		pv.Elem().Set(v)
 		return pv.Interface()
